@@ -530,7 +530,17 @@ function updateUI(final = false) {
   $('#pk-pot').innerHTML = t.handOver
     ? `<span>POTE FINAL</span><b>${fmtChips((t.results || []).reduce((a, r) => a + r.amount, 0))}</b>`
     : `<span>POTE</span><b>${fmtChips(t.pot())}</b>`;
-  $('#pk-board').innerHTML = Array.from({ length: 5 }, (_, i) => t.board[i] ? cardHTML(t.board[i], { extra: 'deal' }) : '<div class="card slot"></div>').join('');
+  // Controle de animação: cada carta anima uma única vez (antes, todo o board re-animava a cada ação).
+  if (!ctx.anim || ctx.anim.hand !== t.handNumber) ctx.anim = { hand: t.handNumber, board: 0, holeDealt: false, revealed: new Set() };
+  const anim = ctx.anim;
+  const boardFrom = anim.board;
+  $('#pk-board').innerHTML = Array.from({ length: 5 }, (_, i) => {
+    if (!t.board[i]) return '<div class="card slot"></div>';
+    const fresh = i >= boardFrom;
+    return cardHTML(t.board[i], fresh ? { extra: 'deal', delay: (i - boardFrom) * 0.12 } : {});
+  }).join('');
+  anim.board = t.board.length;
+  const dealHole = !anim.holeDealt;
   $('#pk-street').textContent = STREET_PT[t.street] || '';
 
   const winners = new Set((t.results || []).flatMap(r => r.winners));
@@ -539,8 +549,14 @@ function updateUI(final = false) {
     const arch = BOT_ARCHETYPES[p.profileKey];
     const reveal = p.isHero || (final && p.showCards) || (final && !p.folded && t.wentToShowdown);
     const acting = !t.handOver && t.toAct === i;
+    const rel = (i - t.buttonIndex - 1 + n) % n; // ordem de distribuição: a partir do Small Blind
+    const flipNow = reveal && !p.isHero && !anim.revealed.has(i);
+    if (flipNow) anim.revealed.add(i);
     const cards = p.cards.length
-      ? p.cards.map(c => cardHTML(c, { hidden: !reveal, size: p.isHero ? '' : 'sm' })).join('')
+      ? p.cards.map((c, k) => cardHTML(c, {
+          hidden: !reveal, size: p.isHero ? '' : 'sm',
+          ...(dealHole ? { extra: 'deal', delay: (k * n + rel) * 0.04 } : flipNow ? { extra: 'flip', delay: k * 0.08 } : {})
+        })).join('')
       : '';
     return `
       <div class="seat ${p.isHero ? 'me' : ''} ${p.folded && p.inHand ? 'folded' : ''} ${acting ? 'acting' : ''} ${final && winners.has(i) ? 'winner' : ''} ${!p.inHand ? 'out' : ''} ${t.variant}"
@@ -559,6 +575,7 @@ function updateUI(final = false) {
       ${p.bet > 0 ? `<div class="bet-chip" style="left:${g.bx}%;top:${g.by}%"><span class="chip-ico"></span>${fmtChips(p.bet)}</div>` : ''}
       ${i === t.buttonIndex ? `<div class="dealer-btn" style="left:${g.dx}%;top:${g.dy}%">D</div>` : ''}`;
   }).join('');
+  if (t.players.some(p => p.cards.length)) anim.holeDealt = true;
 
   $('#pk-log-list').innerHTML = (t.log || []).map(l => `<li><span>${STREET_PT[l.street] || ''}</span>${esc(l.text)}</li>`).join('');
   const ll = $('#pk-log-list'); ll.scrollTop = ll.scrollHeight;

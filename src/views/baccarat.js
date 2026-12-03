@@ -1,5 +1,5 @@
 import { app } from '../state.js';
-import { $, $$, cardHTML, toast } from '../ui/dom.js';
+import { $, $$, cardHTML, toast, motionOff } from '../ui/dom.js';
 import { sfx } from '../ui/audio.js';
 import { esc, fmtChips, fmtPct } from '../utils/format.js';
 import { BaccaratShoe, settleBaccarat, BACCARAT_EDGES } from '../core/casinoRules.js';
@@ -7,6 +7,7 @@ import { BaccaratShoe, settleBaccarat, BACCARAT_EDGES } from '../core/casinoRule
 const CHIPS = [25, 50, 100, 250, 500];
 const SIDE_PT = { player: 'Player', banker: 'Banker', tie: 'Empate' };
 const THEORY = { banker: 45.86, player: 44.62, tie: 9.52 };
+let roundSeq = 0; // descarta resultados atrasados de rodadas antigas
 let shoe = null;
 let chip = 100;
 let bets = { player: 0, banker: 0, tie: 0 };
@@ -14,6 +15,7 @@ let road = [];
 
 export function render(root) {
   shoe ||= new BaccaratShoe(8);
+  roundSeq++;
   bets = { player: 0, banker: 0, tie: 0 };
   root.innerHTML = `
     <div class="page-head">
@@ -97,16 +99,35 @@ function deal() {
   road.push(r.winner);
   road = road.slice(-72);
 
-  $('#bc-p').innerHTML = r.pCards.map(c => cardHTML(c, { extra: 'deal' })).join('');
-  $('#bc-b').innerHTML = r.bCards.map(c => cardHTML(c, { extra: 'deal' })).join('');
-  $('#bc-ps').textContent = r.pScore;
-  $('#bc-bs').textContent = r.bScore;
-  $$('.bc-hand').forEach(h => h.classList.toggle('win', h.classList.contains(r.winner)));
+  // Ordem real: Player, Banker, Player, Banker e depois as terceiras cartas (com uma pausa antes).
+  const STEP = 0.32;
+  const delayP = k => (k < 2 ? k * 2 : 4.6) * STEP;
+  const delayB = k => (k < 2 ? k * 2 + 1 : (r.pCards.length > 2 ? 6 : 4.6)) * STEP;
+  $('#bc-p').innerHTML = r.pCards.map((c, k) => cardHTML(c, { extra: 'deal', delay: delayP(k) })).join('');
+  $('#bc-b').innerHTML = r.bCards.map((c, k) => cardHTML(c, { extra: 'deal', delay: delayB(k) })).join('');
+  const last = Math.max(delayP(r.pCards.length - 1), delayB(r.bCards.length - 1));
+  const wait = motionOff() ? 0 : (last + 0.45) * 1000;
+
+  // Limpa o resultado anterior e só mostra o novo quando as cartas terminam de chegar.
+  $('#bc-ps').textContent = '…';
+  $('#bc-bs').textContent = '…';
+  $$('.bc-hand').forEach(h => h.classList.remove('win'));
+  $('#bc-feedback').innerHTML = 'Distribuindo…';
+  $('#bc-deal').disabled = true;
+  sfx.card();
   const net = ret - stake;
-  if (net > 0) sfx.win(); else if (net < 0) sfx.lose(); else sfx.card();
-  $('#bc-feedback').innerHTML = `Vencedor: <b>${SIDE_PT[r.winner].toUpperCase()}</b> (${r.pScore} × ${r.bScore}) — ${lines.join(' · ')}`;
-  $('#bc-steps').innerHTML = r.steps.map(s => `<li>${esc(s)}</li>`).join('');
-  drawRoad();
+  const round = ++roundSeq;
+  setTimeout(() => {
+    if (round !== roundSeq || !document.getElementById('bc-p')) return;
+    $('#bc-deal').disabled = false;
+    $('#bc-ps').textContent = r.pScore;
+    $('#bc-bs').textContent = r.bScore;
+    $$('.bc-hand').forEach(h => h.classList.toggle('win', h.classList.contains(r.winner)));
+    if (net > 0) sfx.win(); else if (net < 0) sfx.lose();
+    $('#bc-feedback').innerHTML = `Vencedor: <b>${SIDE_PT[r.winner].toUpperCase()}</b> (${r.pScore} × ${r.bScore}) — ${lines.join(' · ')}`;
+    $('#bc-steps').innerHTML = r.steps.map(s => `<li>${esc(s)}</li>`).join('');
+    drawRoad();
+  }, wait);
 }
 
 function drawRoad() {

@@ -10,9 +10,19 @@ export function html(str) {
   return t.content.firstElementChild;
 }
 
-export function cardHTML(c, { hidden = false, size = '', extra = '' } = {}) {
-  if (hidden || !c) return `<div class="card back ${size} ${extra}"><span class="card-back-mark">♠</span></div>`;
-  return `<div class="card ${c.isRed ? 'red' : ''} ${size} ${extra}" aria-label="${esc(c.rank + c.suit)}">
+/** true quando o usuário ativou "Reduzir animações" no Perfil (o padrão inicial segue o sistema). */
+export function motionOff() {
+  return document.documentElement.classList.contains('reduce-motion');
+}
+
+/**
+ * extra: 'deal' (carta chegando) ou 'flip' (carta sendo revelada).
+ * delay: atraso da animação em segundos (para distribuir em sequência).
+ */
+export function cardHTML(c, { hidden = false, size = '', extra = '', delay = 0 } = {}) {
+  const st = delay ? ` style="--d:${delay.toFixed(2)}s"` : '';
+  if (hidden || !c) return `<div class="card back ${size} ${extra}"${st}><span class="card-back-mark">♠</span></div>`;
+  return `<div class="card ${c.isRed ? 'red' : ''} ${size} ${extra}"${st} aria-label="${esc(c.rank + c.suit)}">
     <span class="c-corner"><b>${esc(c.rank)}</b><i>${c.suit}</i></span>
     <span class="c-pip">${c.suit}</span>
     <span class="c-corner br"><b>${esc(c.rank)}</b><i>${c.suit}</i></span>

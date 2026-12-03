@@ -19,7 +19,8 @@ export function defaultState() {
   return {
     version: 2,
     profile: { name: '', avatar: '♠', photo: null, ageConfirmed: false, experience: 'beginner', createdAt: Date.now() },
-    settings: { sound: true, reduceMotion: false, largeText: false, highContrast: false, sessionReminderMin: 60, coach: true, botSpeed: 'normal' },
+    // A preferência de movimento do sistema só define o valor inicial; depois vale a opção do Perfil.
+    settings: { sound: true, reduceMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, largeText: false, highContrast: false, sessionReminderMin: 60, coach: true, botSpeed: 'normal' },
     chips: 5000,
     tableStack: 0,
     xp: 0,

@@ -1,5 +1,5 @@
 import { app } from '../state.js';
-import { $, $$, cardHTML, toast } from '../ui/dom.js';
+import { $, $$, cardHTML, toast, motionOff } from '../ui/dom.js';
 import { sfx } from '../ui/audio.js';
 import { esc, fmtChips } from '../utils/format.js';
 import { BlackjackGame, bjHandInfo, BJ_RULES } from '../core/casinoRules.js';
@@ -12,6 +12,7 @@ let game = null;
 let mode = 'beginner';
 let bet = 100;
 let session = { rounds: 0, decisions: 0, correct: 0 };
+let shown = { dealer: 0, hands: [], hole: false }; // cartas já animadas na tela
 
 export function render(root) {
   game ||= new BlackjackGame();
@@ -80,6 +81,7 @@ function deal() {
   const s = app.state;
   if (s.chips < bet) { toast('Fichas insuficientes para esta aposta. Recarregue no Perfil.', 'error'); return; }
   app.chips(-bet);
+  shown = { dealer: 0, hands: [], hole: false };
   const result = game.start(bet);
   if (game.reshuffled) toast('Sapato novo embaralhado.', 'info', 2000);
   sfx.card();
@@ -124,13 +126,16 @@ function finish(r) {
   if (net > 0) st.won++; else if (net < 0) st.lost++; else st.push++;
   session.rounds++;
   app.reward({ xp: 2, silent: true });
-  if (net > 0) sfx.win(); else if (net < 0) sfx.lose();
   const parts = r.hands.map((h, i) => `${r.hands.length > 1 ? `Mão ${i + 1}: ` : ''}<b>${OUTCOME_PT[h.outcome]}</b> (${h.total})`).join(' · ');
   const missed = r.hands.flatMap(h => h.decisions).filter(d => !d.ok).length;
   $('#bj-feedback').innerHTML = `${parts} — Dealer ${r.dealerBlackjack ? 'Blackjack' : r.dealerBusted ? `estourou (${r.dealerTotal})` : r.dealerTotal}.
     <b class="${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}">${net > 0 ? '+' : ''}${fmtChips(net)}</b>
     ${mode === 'advanced' && missed ? `<br/><small class="neg">${missed} decisão(ões) fora da estratégia básica nesta rodada.</small>` : ''}`;
-  refresh();
+  // O resultado só aparece depois que as cartas do dealer terminam de chegar (sem "spoiler").
+  const wait = (document.getElementById('bj-hands') ? refresh() : 0) + 0.4;
+  const fb = $('#bj-feedback');
+  if (fb) { fb.style.animation = 'none'; void fb.offsetWidth; fb.style.animation = `fade .3s ease ${wait.toFixed(2)}s both`; }
+  setTimeout(() => { if (net > 0) sfx.win(); else if (net < 0) sfx.lose(); }, motionOff() ? 0 : wait * 1000);
 }
 
 function refresh() {
@@ -144,8 +149,20 @@ function refresh() {
     advanced: 'Avançado: sem dicas. Só os erros são apontados.'
   }[mode];
 
+  // Só as cartas novas animam. Na distribuição inicial a ordem é jogador, dealer, jogador, dealer.
+  const initial = shown.dealer === 0 && game.dealer?.length === 2;
+  let extraDelay = 0;
   if (game.dealer?.length) {
-    $('#bj-dealer').innerHTML = game.dealer.map((c, i) => cardHTML(c, { hidden: !showDealer && i === 1 })).join('');
+    $('#bj-dealer').innerHTML = game.dealer.map((c, i) => {
+      const hidden = !showDealer && i === 1;
+      let anim = {};
+      if (i >= shown.dealer) anim = { extra: 'deal', delay: initial ? 0.15 + i * 0.3 : (i - shown.dealer + 1) * 0.35 };
+      else if (i === 1 && showDealer && !shown.hole) anim = { extra: 'flip' };
+      if (anim.delay) extraDelay = Math.max(extraDelay, anim.delay);
+      return cardHTML(c, { hidden, ...anim });
+    }).join('');
+    shown.dealer = game.dealer.length;
+    shown.hole = showDealer;
     $('#bj-dscore').textContent = showDealer ? bjHandInfo(game.dealer).total : bjHandInfo([game.dealer[0]]).total;
   } else { $('#bj-dealer').innerHTML = '<div class="card slot"></div><div class="card slot"></div>'; $('#bj-dscore').textContent = ''; }
 
@@ -153,10 +170,14 @@ function refresh() {
     const info = bjHandInfo(h.cards, h.fromSplit);
     const res = game.result?.hands[i];
     return `<div class="bj-hand ${inRound && i === game.active ? 'active' : ''} ${res ? res.outcome : ''}">
-      <div class="cards-row">${h.cards.map(c => cardHTML(c)).join('')}</div>
+      <div class="cards-row">${h.cards.map((c, k) => {
+        const seen = shown.hands[i] ?? 0;
+        return cardHTML(c, k >= seen ? { extra: 'deal', delay: initial ? k * 0.3 : 0 } : {});
+      }).join('')}</div>
       <div class="zone-label">${info.soft && info.total < 21 ? 'Soft ' : ''}${info.total}${info.blackjack ? ' · BLACKJACK' : ''} · aposta ${fmtChips(h.bet)}${res ? ` · ${OUTCOME_PT[res.outcome]}` : ''}</div>
     </div>`;
   }).join('') : '<div class="bj-hand"><div class="cards-row"><div class="card slot"></div><div class="card slot"></div></div></div>';
+  shown.hands = (game.hands || []).map(h => h.cards.length);
 
   const opts = game.options();
   $('#bj-deal').classList.toggle('hidden', inRound);
@@ -174,6 +195,7 @@ function refresh() {
   $('#bj-s-rounds').textContent = session.rounds;
   $('#bj-s-acc').textContent = session.decisions ? `${Math.round((session.correct / session.decisions) * 100)}%` : '—';
   $('#bj-shoe').textContent = game.shoe.length;
+  return extraDelay;
 }
 
 export function destroy() {

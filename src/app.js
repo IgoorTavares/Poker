@@ -101,7 +101,16 @@ function renderHeader() {
   $('#hdr-user').innerHTML = `
     ${avatarHTML(s.profile, 'sm')}
     <span class="hu-text"><b>${esc(s.profile.name || 'Jogador')}</b><small>Nv ${lv.level} · ${esc(lv.title)}</small></span>`;
-  $('#hdr-xp').innerHTML = `<span class="xp-bar"><i style="width:${lv.pct.toFixed(1)}%"></i></span><small>${fmtChips(lv.into)} / ${fmtChips(lv.need)} XP</small>`;
+  // Atualiza a barra existente (recriar o HTML impedia a transição da largura).
+  const xp = $('#hdr-xp');
+  if (!xp.querySelector('.xp-bar i')) xp.innerHTML = '<span class="xp-bar"><i style="width:0%"></i></span><small></small>';
+  const bar = xp.querySelector('.xp-bar i');
+  if (lv.level !== renderHeader.level) { // subiu de nível: recomeça do zero sem animar para trás
+    bar.style.transition = 'none'; bar.style.width = '0%'; void bar.offsetWidth; bar.style.transition = '';
+    renderHeader.level = lv.level;
+  }
+  bar.style.width = `${lv.pct.toFixed(1)}%`;
+  xp.querySelector('small').textContent = `${fmtChips(lv.into)} / ${fmtChips(lv.need)} XP`;
   $('#hdr-chips').innerHTML = `<span class="chip-ico"></span><b>${fmtChips(s.chips + s.tableStack)}</b>`;
 }
 

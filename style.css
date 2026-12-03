@@ -246,8 +246,11 @@ input[type=range] { accent-color: var(--gold); width: 100%; }
 .card.sm .c-corner.br, .card.sm .c-pip { display: none; }
 .card.sm .c-corner { top: 4px; left: 5px; font-size: 0.82rem; }
 .card.sm .c-corner i { font-size: 0.95em; }
-.card.deal { animation: deal .35s var(--ease); }
-@keyframes deal { from { opacity: 0; transform: translateY(-14px) scale(.92); } to { opacity: 1; transform: none; } }
+/* "both": durante o atraso (--d) a carta fica invisível, em vez de aparecer e depois sumir. */
+.card.deal { animation: deal .38s var(--ease) var(--d, 0s) both; }
+@keyframes deal { from { opacity: 0; transform: translateY(-22px) scale(.9); } to { opacity: 1; transform: none; } }
+.card.flip { animation: flip .45s var(--ease) var(--d, 0s) both; }
+@keyframes flip { 0% { transform: perspective(600px) rotateY(90deg); filter: brightness(.6); } 100% { transform: none; filter: none; } }
 .cards-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .ct { display: inline-block; padding: 0 5px; border-radius: 5px; background: #f3f1ea; color: #16171b; font-weight: 800; font-size: 0.9em; line-height: 1.4; }
 .ct.red { color: #c8202a; }
@@ -405,7 +408,8 @@ input[type=range] { accent-color: var(--gold); width: 100%; }
 .seat.acting .seat-plate { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.2), 0 0 26px rgba(212, 175, 55, 0.35); }
 .seat.folded { opacity: 0.42; }
 .seat.out { opacity: 0.25; }
-.seat.winner .seat-plate { border-color: var(--pos); box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.2), 0 0 26px rgba(52, 211, 153, 0.35); }
+.seat.winner .seat-plate { border-color: var(--pos); box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.2), 0 0 26px rgba(52, 211, 153, 0.35); animation: win-pulse 1.1s ease-in-out 2; }
+@keyframes win-pulse { 50% { box-shadow: 0 0 0 6px rgba(52, 211, 153, 0.28), 0 0 40px rgba(52, 211, 153, 0.55); } }
 .seat.me .seat-plate { border-color: var(--line-gold); }
 .bet-chip { position: absolute; transform: translate(-50%, -50%); z-index: 1; display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px; border-radius: 999px; background: rgba(0, 0, 0, 0.7); border: 1px solid var(--line-gold); font-size: 0.72rem; font-weight: 700; color: var(--gold-2); }
 .dealer-btn { position: absolute; transform: translate(-50%, -50%); z-index: 1; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(160deg, #fff, #d9d6cc); color: #111; font-size: 0.7rem; font-weight: 900; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5); }
@@ -818,7 +822,7 @@ input[type=range] { accent-color: var(--gold); width: 100%; }
 
 /* ----------------------------- Acessibilidade ----------------------------- */
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* A preferência do sistema (prefers-reduced-motion) vira o valor inicial de "Reduzir animações" no Perfil. */
 html.high-contrast { --muted: #c3c5cc; --text-2: #eceae4; --line: rgba(255, 255, 255, 0.22); --line-2: rgba(255, 255, 255, 0.35); --panel: #101114; }
 html.high-contrast .panel, html.high-contrast .kpi, html.high-contrast .game-tile { background: #101114; }
 

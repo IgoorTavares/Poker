@@ -1,5 +1,5 @@
 import { app } from '../state.js';
-import { $, $$, toast } from '../ui/dom.js';
+import { $, $$, toast, motionOff } from '../ui/dom.js';
 import { sfx } from '../ui/audio.js';
 import { fmtChips } from '../utils/format.js';
 import {
@@ -193,7 +193,7 @@ function spin() {
   const base = rotation - (rotation % 360);
   rotation = base - 360 * 5 + target;
   const rotor = $('#rl-rotor');
-  const reduce = document.documentElement.classList.contains('reduce-motion');
+  const reduce = motionOff();
   rotor.style.transition = reduce ? 'none' : 'transform 4.2s cubic-bezier(.17,.67,.2,1)';
   rotor.style.transform = `rotate(${rotation}deg)`;
   $('#rl-timer').textContent = 'GIRANDO…';
