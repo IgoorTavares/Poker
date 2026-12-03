@@ -1,0 +1,584 @@
+import { app } from '../state.js';
+import { $, $$, cardHTML, avatarHTML, openModal, closeModal, toast, confirmDialog } from '../ui/dom.js';
+import { sfx } from '../ui/audio.js';
+import { esc, fmtChips } from '../utils/format.js';
+import { PokerTable } from '../core/pokerEngine.js';
+import { evaluateForVariant, cardId } from '../core/pokerRules.js';
+import { monteCarloEquity, computeOuts } from '../core/equityEngine.js';
+import { BOT_ARCHETYPES, DIFFICULTY_LEVELS, decideBotAction, profileForSeat } from '../ai/botProfiles.js';
+import { recommendDecision, gradeDecision, buildHandReport } from '../ai/aiCoach.js';
+
+const SB = 10, BB = 20, BUY_IN = 2000;
+const BOT_NAMES = ['Vortex', 'Elena', 'Marcus', 'Kira', 'Bruno', 'Sofia', 'Diego', 'Yuki', 'Ravi', 'Nadia', 'Theo', 'Lara', 'Igor', 'Maya', 'Otto', 'Iris', 'Hugo', 'Vera'];
+const SPEED = { slow: 1200, normal: 650, fast: 250 };
+const STREET_PT = { preflop: 'PRÉ-FLOP', flop: 'FLOP', turn: 'TURN', river: 'RIVER', showdown: 'SHOWDOWN', idle: '' };
+
+let ctx = null;
+let rootEl = null;
+
+const variantName = v => (v === 'omaha' ? 'Omaha Pot-Limit' : 'Texas Hold\'em No-Limit');
+
+/* =============================== SETUP =============================== */
+export function render(root, params = {}) {
+  rootEl = root;
+  const s = app.state;
+  const variant = params.variant === 'omaha' ? 'omaha' : 'holdem';
+  const defaultDiff = { beginner: 'beginner', intermediate: 'intermediate', advanced: 'advanced' }[s.profile.experience] || 'beginner';
+  const difficulty = params.d && (DIFFICULTY_LEVELS[params.d] || BOT_ARCHETYPES[params.d]) ? params.d : defaultDiff;
+  const seats = Math.min(9, Math.max(2, Number(params.s) || 6));
+  const bankroll = s.chips;
+
+  root.innerHTML = `
+    <div class="page-head">
+      <a class="back" href="#/jogar">← Mesas</a>
+      <h1>${variantName(variant)}</h1>
+      <div class="variant-switch">
+        <a href="#/jogar/holdem" class="${variant === 'holdem' ? 'active' : ''}">Hold'em</a>
+        <a href="#/jogar/omaha" class="${variant === 'omaha' ? 'active' : ''}">Omaha</a>
+      </div>
+    </div>
+    <div class="setup-grid">
+      <form class="panel setup-form" id="pk-setup">
+        <h3>Configurar a mesa</h3>
+        <label>Jogadores
+          <select name="seats">${[2, 3, 4, 5, 6, 7, 8, 9].map(n => `<option value="${n}" ${n === seats ? 'selected' : ''}>${n === 2 ? 'Heads-Up (você + 1 bot)' : `${n} jogadores (você + ${n - 1} bots)`}</option>`).join('')}</select>
+        </label>
+        <label>Dificuldade
+          <select name="difficulty">
+            <optgroup label="Níveis">
+              ${Object.entries(DIFFICULTY_LEVELS).map(([k, v]) => `<option value="${k}" ${k === difficulty ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </optgroup>
+            <optgroup label="Todos os bots com o mesmo perfil">
+              ${Object.entries(BOT_ARCHETYPES).map(([k, v]) => `<option value="${k}" ${k === difficulty ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </optgroup>
+          </select>
+        </label>
+        <label>Velocidade dos bots
+          <select name="speed">
+            <option value="slow" ${s.settings.botSpeed === 'slow' ? 'selected' : ''}>Lenta (para estudar)</option>
+            <option value="normal" ${s.settings.botSpeed === 'normal' ? 'selected' : ''}>Normal</option>
+            <option value="fast" ${s.settings.botSpeed === 'fast' ? 'selected' : ''}>Rápida</option>
+          </select>
+        </label>
+        <div class="toggles">
+          <label class="check"><input type="checkbox" name="coach" ${s.settings.coach ? 'checked' : ''}/> Professor IA (análise após cada mão)</label>
+          <label class="check"><input type="checkbox" name="hud" ${s.profile.experience !== 'advanced' ? 'checked' : ''}/> Telemetria matemática (equidade, pot odds, outs)</label>
+          <label class="check"><input type="checkbox" name="hints" ${s.profile.experience === 'beginner' ? 'checked' : ''}/> Dicas durante a mão (modo iniciante)</label>
+        </div>
+        <p class="muted small">Blinds ${SB}/${BB} · Buy-in ${fmtChips(Math.min(BUY_IN, bankroll))} fichas da sua banca (${fmtChips(bankroll)}).</p>
+        <button class="btn gold lg block" type="submit" ${bankroll < BB * 2 ? 'disabled' : ''}>Sentar à mesa</button>
+        ${bankroll < BB * 2 ? '<p class="small neg">Fichas insuficientes. Recarregue em Perfil → Recarregar fichas virtuais.</p>' : ''}
+      </form>
+      <div class="panel profiles-panel">
+        <h3>Perfis de adversários</h3>
+        <ul class="profile-list">
+          ${Object.entries(BOT_ARCHETYPES).map(([, a]) => `<li><span class="avatar sm" style="--ring:${a.color}">${a.short}</span><div><b>${a.label}</b><small>${a.desc}</small></div></li>`).join('')}
+        </ul>
+        <p class="muted small">${variant === 'omaha' ? 'Omaha: 4 cartas na mão, use exatamente 2 + 3 da mesa. Aumento máximo = tamanho do pote.' : 'Hold\'em: 2 cartas na mão + 5 comunitárias. No-Limit: aposte até todas as suas fichas.'}
+        <a href="#/academia/${variant === 'omaha' ? 'omaha/om-1' : 'poker/pk-3'}" class="link">Ver regras</a></p>
+      </div>
+    </div>`;
+
+  $('#pk-setup', root).addEventListener('submit', e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    s.settings.botSpeed = String(f.get('speed'));
+    s.settings.coach = !!f.get('coach');
+    app.save();
+    startSession({
+      variant,
+      seats: Number(f.get('seats')),
+      difficulty: String(f.get('difficulty')),
+      speed: String(f.get('speed')),
+      coach: !!f.get('coach'),
+      hud: !!f.get('hud'),
+      hints: !!f.get('hints')
+    });
+  });
+}
+
+/* =============================== SESSÃO =============================== */
+function newBot(index, difficulty, usedNames) {
+  const profileKey = profileForSeat(difficulty, index);
+  const pool = BOT_NAMES.filter(n => !usedNames.has(n));
+  const name = pool[Math.floor(Math.random() * pool.length)] || `Bot${index}`;
+  usedNames.add(name);
+  return { name, profileKey, chips: BUY_IN, avatar: BOT_ARCHETYPES[profileKey].short };
+}
+
+function startSession(cfg) {
+  const s = app.state;
+  const buyIn = Math.min(BUY_IN, s.chips);
+  s.chips -= buyIn;
+  s.tableStack = buyIn;
+  app.save();
+
+  const used = new Set();
+  const players = [{ name: s.profile.name || 'Você', isHero: true, chips: buyIn }];
+  for (let i = 0; i < cfg.seats - 1; i++) players.push(newBot(i, cfg.difficulty, used));
+
+  ctx = {
+    cfg,
+    table: new PokerTable({ variant: cfg.variant, smallBlind: SB, bigBlind: BB, players }),
+    heroSeat: 0,
+    timer: null,
+    decisions: [],
+    situation: null,
+    lastReport: null,
+    usedNames: used,
+    sessionStart: buyIn
+  };
+  renderTableScreen();
+  nextHand();
+}
+
+function nextHand() {
+  const t = ctx.table;
+  // bots sem fichas saem e dão lugar a novos adversários
+  t.players.forEach((p, i) => {
+    if (!p.isHero && p.chips === 0) {
+      ctx.usedNames.delete(p.name);
+      const nb = newBot(i, ctx.cfg.difficulty, ctx.usedNames);
+      toast(`${esc(p.name)} ficou sem fichas. <b>${esc(nb.name)}</b> (${BOT_ARCHETYPES[nb.profileKey].label}) sentou à mesa.`, 'info');
+      Object.assign(p, { name: nb.name, profileKey: nb.profileKey, chips: nb.chips, avatar: nb.avatar });
+    }
+  });
+  const hero = t.players[ctx.heroSeat];
+  if (hero.chips === 0) { heroBusted(); return; }
+  ctx.decisions = [];
+  ctx.situation = null;
+  ctx.lastReport = null;
+  ctx.boardLen = 0;
+  t.startHand();
+  app.state.tableStack = hero.chips;
+  app.save();
+  sfx.card();
+  $('#pk-result').innerHTML = '';
+  $('#pk-result').classList.remove('show');
+  updateUI();
+  loop();
+}
+
+function loop() {
+  clearTimeout(ctx.timer);
+  const t = ctx.table;
+  if (t.handOver) { onHandEnd(); return; }
+  if (t.toAct === ctx.heroSeat) { heroTurn(); return; }
+  setControls(null);
+  ctx.timer = setTimeout(() => {
+    if (!ctx || t.handOver) return;
+    const seat = t.toAct;
+    const d = decideBotAction(t, seat);
+    const rec = t.act(seat, d);
+    rec.wasBluff = d.wasBluff;
+    rec.reasoning = d.reasoning;
+    playActionSound(rec.type);
+    updateUI();
+    loop();
+  }, SPEED[ctx.cfg.speed] || 650);
+}
+
+function playActionSound(type) {
+  if (type === 'fold') sfx.fold(); else if (type !== 'check') sfx.chip();
+  if (ctx.table.board.length !== ctx.boardLen) { ctx.boardLen = ctx.table.board.length; setTimeout(() => sfx.card(), 120); }
+}
+
+/* =========================== VEZ DO JOGADOR =========================== */
+function computeSituation() {
+  const t = ctx.table;
+  const hero = t.players[ctx.heroSeat];
+  const legal = t.legalActions(ctx.heroSeat);
+  const opps = t.activeInHand().length - 1;
+  const iterations = t.variant === 'omaha' ? 350 : 900;
+  const eq = monteCarloEquity({ variant: t.variant, hero: hero.cards, board: t.board, opponents: Math.max(1, Math.min(opps, 8)), iterations });
+  const outs = computeOuts(t.variant, hero.cards, t.board).count;
+  const rec = recommendDecision({
+    variant: t.variant, street: t.street, position: hero.position, cards: hero.cards, board: t.board,
+    toCall: legal.toCall, pot: legal.pot, bigBlind: BB, currentBet: t.currentBet,
+    equity: eq.equity, outs, numOpp: opps, canRaise: legal.canRaise
+  });
+  return { legal, equity: eq.equity, outs, opps, rec, street: t.street, pot: legal.pot, toCall: legal.toCall, position: hero.position };
+}
+
+function heroTurn() {
+  const t = ctx.table;
+  const legal = t.legalActions(ctx.heroSeat);
+  setControls(legal);
+  updateUI();
+  ctx.situation = null;
+  // cálculo após a tela atualizar
+  setTimeout(() => {
+    if (!ctx || t.toAct !== ctx.heroSeat || t.handOver) return;
+    ctx.situation = computeSituation();
+    updateHud();
+    if (ctx.cfg.hints) showHint(false);
+  }, 30);
+}
+
+function showHint(force = true) {
+  if (!ctx?.situation) return;
+  const r = ctx.situation.rec;
+  const labels = { fold: 'Fold', check: 'Check', call: 'Call', raise: ctx.table.currentBet ? 'Raise' : 'Apostar' };
+  const el = $('#pk-hint');
+  el.innerHTML = `<b>🎓 Dica:</b> ${labels[r.best]} — ${esc(r.why)}`;
+  el.classList.add('show');
+  if (force) sfx.tick();
+}
+
+function heroAct(type, amount) {
+  const t = ctx.table;
+  if (t.toAct !== ctx.heroSeat || t.handOver) return;
+  const sit = ctx.situation || computeSituation();
+  const rec = t.act(ctx.heroSeat, { type, amount });
+  const grade = gradeDecision(sit.rec, rec.type);
+  ctx.decisions.push({
+    street: sit.street, position: sit.position, toCall: sit.toCall, pot: sit.pot, equity: sit.equity,
+    outs: sit.outs, action: rec.type, amount: rec.amount, rec: sit.rec, grade
+  });
+  app.state.tableStack = t.players[ctx.heroSeat].chips;
+  app.save();
+  $('#pk-hint').classList.remove('show');
+  playActionSound(rec.type);
+  setControls(null);
+  updateUI();
+  loop();
+}
+
+/* ============================== FIM DA MÃO ============================== */
+function onHandEnd() {
+  const t = ctx.table;
+  const s = app.state;
+  const hero = t.players[ctx.heroSeat];
+  const v = t.variant;
+  setControls(null);
+  updateUI(true);
+
+  // estatísticas
+  const st = s.stats[v];
+  st.hands++;
+  if (hero.net > 0) st.won++;
+  st.net += hero.net;
+  if (t.wentToShowdown && !hero.folded) st.showdowns++;
+  for (const p of t.players) {
+    if (p.isHero || !p.cards.length) continue;
+    const o = (s.opponents[p.profileKey] ||= { hands: 0, net: 0 });
+    o.hands++; o.net += p.net;
+  }
+  s.tableStack = hero.chips;
+
+  // Professor IA
+  const report = buildHandReport({ table: t, heroSeat: ctx.heroSeat, decisions: ctx.decisions });
+  ctx.lastReport = report;
+  s.coach.decisions += report.total;
+  s.coach.great += report.great;
+  s.coach.ok += report.ok;
+  s.coach.mistakes += report.mistakes.length;
+  report.mistakes.forEach(m => app.recordMistake(m));
+
+  const heroEval = hero.folded ? null : evaluateForVariant(v, hero.cards, t.board);
+  s.handHistory.unshift({
+    at: Date.now(), variant: v, cards: hero.cards.map(cardId), board: t.board.map(cardId),
+    position: hero.position, net: hero.net, handName: hero.folded ? 'Desistiu' : heroEval?.name || '-',
+    score: report.score, log: t.log.map(l => l.text), report: report.html
+  });
+  s.handHistory = s.handHistory.slice(0, 30);
+
+  app.reward({
+    xp: 5 + report.great * 8 + report.ok * 3,
+    metrics: { pokerHands: 1, greatDecisions: report.great }
+  });
+
+  // banner de resultado
+  const won = hero.net > 0;
+  if (won) sfx.win(); else if (hero.net < 0 && !hero.folded) sfx.lose();
+  const res = $('#pk-result');
+  const lines = (t.results || []).map(r => `${esc(r.label)} ${fmtChips(r.amount)} → <b>${r.winners.map(i => esc(t.players[i].name)).join(' e ')}</b>${r.handName ? ` · ${esc(r.handName)}` : ''}${r.split ? ' (dividido)' : ''}`).join('<br/>');
+  res.innerHTML = `
+    <div class="res-title ${won ? 'pos' : hero.net < 0 ? 'neg' : ''}">${won ? `Você ganhou +${fmtChips(hero.net)}` : hero.net < 0 ? `${fmtChips(hero.net)}` : 'Sem alteração'}</div>
+    <div class="res-lines">${lines}</div>
+    ${ctx.cfg.coach && report.total ? `<div class="res-score">Nota das suas decisões: <b>${report.score}/100</b></div>` : ''}
+    <div class="res-actions">
+      ${ctx.cfg.coach ? '<button class="btn ghost" id="pk-report">🎓 Análise do Professor</button>' : ''}
+      <button class="btn gold" id="pk-next">Próxima mão ➔</button>
+    </div>`;
+  res.classList.add('show');
+  $('#pk-next').addEventListener('click', nextHand);
+  $('#pk-report')?.addEventListener('click', openReport);
+  if (ctx.cfg.coach && report.mistakes.length && s.profile.experience === 'beginner') setTimeout(() => ctx && openReport(), 900);
+}
+
+function openReport() {
+  if (!ctx?.lastReport) return;
+  const body = openModal({ title: '🎓 Professor Virtual — Análise da Mão', body: ctx.lastReport.html, wide: true, className: 'coach-modal' });
+  wireModuleLinks(body);
+}
+
+export function wireModuleLinks(container) {
+  $$('[data-goto-module]', container).forEach(a => a.addEventListener('click', e => {
+    e.preventDefault();
+    const id = a.dataset.gotoModule;
+    const track = id.startsWith('om-') ? 'omaha' : 'poker';
+    closeModal();
+    location.hash = `#/academia/${track}/${id}`;
+  }));
+}
+
+function heroBusted() {
+  const s = app.state;
+  const canRebuy = s.chips >= BB * 2;
+  $('#pk-result')?.classList.remove('show');
+  const body = openModal({
+    title: 'Você ficou sem fichas na mesa',
+    closable: false,
+    body: `<p>Faz parte do aprendizado. Analise as últimas mãos no histórico (Estatísticas) para entender o que aconteceu.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" data-leave>Sair da mesa</button>
+        ${canRebuy ? `<button class="btn gold" data-rebuy>Comprar ${fmtChips(Math.min(BUY_IN, s.chips))} fichas</button>` : '<button class="btn gold" data-reload>Recarregar fichas virtuais</button>'}
+      </div>`
+  });
+  body.querySelector('[data-leave]').addEventListener('click', () => { closeModal(); leaveTable(true); });
+  body.querySelector('[data-rebuy]')?.addEventListener('click', () => {
+    const amt = Math.min(BUY_IN, s.chips);
+    s.chips -= amt;
+    ctx.table.players[ctx.heroSeat].chips = amt;
+    s.tableStack = amt;
+    app.save();
+    closeModal();
+    nextHand();
+  });
+  body.querySelector('[data-reload]')?.addEventListener('click', () => {
+    s.chips += 5000;
+    app.save();
+    closeModal();
+    heroBusted();
+  });
+}
+
+function leaveTable(navigate = false) {
+  if (!ctx) return;
+  clearTimeout(ctx.timer);
+  const s = app.state;
+  const hero = ctx.table.players[ctx.heroSeat];
+  s.chips += hero.chips;
+  s.tableStack = 0;
+  app.save();
+  const diff = hero.chips - ctx.sessionStart;
+  ctx = null;
+  if (navigate) {
+    toast(`Você saiu da mesa com ${fmtChips(hero.chips)} fichas (${diff >= 0 ? '+' : ''}${fmtChips(diff)} na sessão).`, 'info');
+    location.hash = '#/jogar';
+  }
+}
+
+export async function destroy() {
+  if (!ctx) return true;
+  const t = ctx.table;
+  const hero = t.players[ctx.heroSeat];
+  if (!t.handOver && hero.inHand && !hero.folded) {
+    const ok = await confirmDialog('Sair no meio da mão?', 'Você vai desistir da mão atual e perder as fichas que já apostou nela.', 'Sair da mesa');
+    if (!ok) return false;
+  }
+  leaveTable(false);
+  return true;
+}
+
+/* =============================== INTERFACE =============================== */
+function renderTableScreen() {
+  const c = ctx.cfg;
+  rootEl.innerHTML = `
+    <div class="table-bar">
+      <button class="btn ghost sm" id="pk-leave">← Sair da mesa</button>
+      <div class="tb-info"><b>${variantName(c.variant)}</b><span>Blinds ${SB}/${BB}</span><span>${DIFFICULTY_LEVELS[c.difficulty]?.label || BOT_ARCHETYPES[c.difficulty]?.label}</span><span id="pk-handno"></span></div>
+      <div class="tb-tools">
+        <button class="btn ghost sm ${c.hud ? 'on' : ''}" id="pk-hud-toggle" title="Telemetria">Σ Telemetria</button>
+        <button class="btn ghost sm ${c.coach ? 'on' : ''}" id="pk-coach-toggle">🎓 Professor</button>
+        <button class="btn ghost sm" id="pk-log-toggle">☰ Histórico</button>
+      </div>
+    </div>
+    <div class="poker-layout">
+      <div class="poker-stage">
+        <div class="poker-table ${c.variant}">
+          <div class="felt">
+            <div class="felt-logo">♠ CASINO ACADEMY</div>
+            <div class="center">
+              <div class="pot" id="pk-pot"></div>
+              <div class="board" id="pk-board"></div>
+              <div class="street" id="pk-street"></div>
+            </div>
+          </div>
+          <div id="pk-seats"></div>
+        </div>
+        <div class="result-banner" id="pk-result"></div>
+      </div>
+      <aside class="hand-log" id="pk-log"><h4>Histórico da mão</h4><ol id="pk-log-list"></ol></aside>
+    </div>
+    <div class="hud ${c.hud ? '' : 'hidden'}" id="pk-hud">
+      <div><span>Sua mão</span><b id="hud-hand">—</b></div>
+      <div><span>Equidade</span><b id="hud-eq" class="gold-txt">—</b></div>
+      <div><span>Pot odds</span><b id="hud-po">—</b></div>
+      <div><span>Outs</span><b id="hud-outs">—</b></div>
+      <button class="btn ghost sm" id="pk-hint-btn">🎓 Dica</button>
+    </div>
+    <div class="hint-bar" id="pk-hint"></div>
+    <div class="action-dock" id="pk-actions">
+      <button class="act fold" data-act="fold">Fold <kbd>F</kbd></button>
+      <button class="act call" data-act="call">Check <kbd>C</kbd></button>
+      <div class="raise-box">
+        <div class="presets">
+          <button data-preset="0.5">½ pote</button><button data-preset="0.75">¾ pote</button><button data-preset="1">Pote</button><button data-preset="max">Máx</button>
+        </div>
+        <div class="raise-row">
+          <button class="step" data-step="-1" aria-label="Diminuir">−</button>
+          <input type="range" id="pk-slider" step="10"/>
+          <button class="step" data-step="1" aria-label="Aumentar">+</button>
+        </div>
+      </div>
+      <button class="act raise" data-act="raise">Raise <span id="pk-raise-amt"></span> <kbd>R</kbd></button>
+    </div>`;
+
+  $('#pk-leave').addEventListener('click', async () => {
+    if (await destroy()) location.hash = '#/jogar';
+  });
+  $('#pk-hud-toggle').addEventListener('click', e => { c.hud = !c.hud; e.currentTarget.classList.toggle('on', c.hud); $('#pk-hud').classList.toggle('hidden', !c.hud); });
+  $('#pk-coach-toggle').addEventListener('click', e => { c.coach = !c.coach; e.currentTarget.classList.toggle('on', c.coach); app.state.settings.coach = c.coach; app.save(); });
+  $('#pk-log-toggle').addEventListener('click', () => $('#pk-log').classList.toggle('open'));
+  $('#pk-hint-btn').addEventListener('click', () => { if (ctx.situation) showHint(true); else toast('A dica aparece quando for a sua vez.', 'info'); });
+
+  $$('[data-act]').forEach(b => b.addEventListener('click', () => {
+    const a = b.dataset.act;
+    if (a === 'raise') heroAct('raise', Number($('#pk-slider').value));
+    else if (a === 'call') heroAct(ctx.table.legalActions(ctx.heroSeat)?.canCheck ? 'check' : 'call');
+    else heroAct('fold');
+  }));
+  $('#pk-slider').addEventListener('input', updateRaiseLabel);
+  $$('[data-preset]').forEach(b => b.addEventListener('click', () => {
+    const legal = ctx.table.legalActions(ctx.heroSeat);
+    if (!legal) return;
+    let target;
+    if (b.dataset.preset === 'max') target = legal.maxRaiseTo;
+    else target = ctx.table.currentBet + Number(b.dataset.preset) * (legal.pot + legal.toCall);
+    $('#pk-slider').value = clampRaise(legal, target);
+    updateRaiseLabel();
+  }));
+  $$('[data-step]').forEach(b => b.addEventListener('click', () => {
+    const legal = ctx.table.legalActions(ctx.heroSeat);
+    if (!legal) return;
+    $('#pk-slider').value = clampRaise(legal, Number($('#pk-slider').value) + Number(b.dataset.step) * BB);
+    updateRaiseLabel();
+  }));
+  document.addEventListener('keydown', keyHandler);
+}
+
+function keyHandler(e) {
+  if (!ctx || !rootEl.isConnected) { document.removeEventListener('keydown', keyHandler); return; }
+  if (e.target.matches('input[type=text], textarea, select') || document.querySelector('#modal-root .modal')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'f') $('[data-act="fold"]')?.click();
+  if (k === 'c') $('[data-act="call"]')?.click();
+  if (k === 'r') $('[data-act="raise"]')?.click();
+}
+
+function clampRaise(legal, v) {
+  return Math.max(legal.minRaiseTo, Math.min(legal.maxRaiseTo, Math.round(v / 10) * 10));
+}
+
+function updateRaiseLabel() {
+  const legal = ctx?.table.legalActions(ctx.heroSeat);
+  if (!legal) return;
+  const v = Number($('#pk-slider').value);
+  const verb = ctx.table.currentBet === 0 ? 'Apostar' : 'Raise p/';
+  $('[data-act="raise"]').innerHTML = v >= legal.maxRaiseTo && legal.maxRaiseTo === ctx.table.players[ctx.heroSeat].bet + ctx.table.players[ctx.heroSeat].chips
+    ? `All-in ${fmtChips(v)} <kbd>R</kbd>` : `${verb} ${fmtChips(v)} <kbd>R</kbd>`;
+}
+
+function setControls(legal) {
+  const dock = $('#pk-actions');
+  if (!dock) return;
+  dock.classList.toggle('disabled', !legal);
+  $$('button, input', dock).forEach(el => { el.disabled = !legal; });
+  if (!legal) return;
+  const callBtn = $('[data-act="call"]');
+  callBtn.innerHTML = legal.canCheck ? 'Check <kbd>C</kbd>' : `${legal.isAllInCall ? 'All-in' : 'Call'} ${fmtChips(legal.toCall)} <kbd>C</kbd>`;
+  const foldBtn = $('[data-act="fold"]');
+  foldBtn.disabled = legal.canCheck; // desistir sem aposta não faz sentido; use Check
+  const raiseEls = $$('[data-act="raise"], #pk-slider, [data-preset], [data-step]');
+  raiseEls.forEach(el => { el.disabled = !legal.canRaise; });
+  const slider = $('#pk-slider');
+  slider.min = legal.minRaiseTo; slider.max = legal.maxRaiseTo;
+  const def = ctx.table.currentBet === 0 ? ctx.table.currentBet + 0.6 * legal.pot : legal.minRaiseTo;
+  slider.value = clampRaise(legal, ctx.table.street === 'preflop' && ctx.table.currentBet === BB ? BB * 3 : def);
+  if (legal.canRaise) updateRaiseLabel(); else $('[data-act="raise"]').innerHTML = 'Raise <kbd>R</kbd>';
+}
+
+function seatGeometry(index, n) {
+  const rel = (index - ctx.heroSeat + n) % n;
+  const a = (90 + (rel * 360) / n) * (Math.PI / 180);
+  // Em telas estreitas os assentos laterais ficam mais para dentro, para não sair da tela.
+  const rx = window.matchMedia('(max-width: 640px)').matches ? 36 : 47;
+  return {
+    x: 50 + rx * Math.cos(a), y: 50 + 44 * Math.sin(a),
+    bx: 50 + 30 * Math.cos(a), by: 50 + 27 * Math.sin(a),
+    dx: 50 + 37 * Math.cos(a + 0.28), dy: 50 + 33 * Math.sin(a + 0.28)
+  };
+}
+
+function updateUI(final = false) {
+  if (!ctx) return;
+  const t = ctx.table;
+  const n = t.players.length;
+  $('#pk-handno').textContent = `Mão #${t.handNumber}`;
+  $('#pk-pot').innerHTML = t.handOver
+    ? `<span>POTE FINAL</span><b>${fmtChips((t.results || []).reduce((a, r) => a + r.amount, 0))}</b>`
+    : `<span>POTE</span><b>${fmtChips(t.pot())}</b>`;
+  $('#pk-board').innerHTML = Array.from({ length: 5 }, (_, i) => t.board[i] ? cardHTML(t.board[i], { extra: 'deal' }) : '<div class="card slot"></div>').join('');
+  $('#pk-street').textContent = STREET_PT[t.street] || '';
+
+  const winners = new Set((t.results || []).flatMap(r => r.winners));
+  $('#pk-seats').innerHTML = t.players.map((p, i) => {
+    const g = seatGeometry(i, n);
+    const arch = BOT_ARCHETYPES[p.profileKey];
+    const reveal = p.isHero || (final && p.showCards) || (final && !p.folded && t.wentToShowdown);
+    const acting = !t.handOver && t.toAct === i;
+    const cards = p.cards.length
+      ? p.cards.map(c => cardHTML(c, { hidden: !reveal, size: p.isHero ? '' : 'sm' })).join('')
+      : '';
+    return `
+      <div class="seat ${p.isHero ? 'me' : ''} ${p.folded && p.inHand ? 'folded' : ''} ${acting ? 'acting' : ''} ${final && winners.has(i) ? 'winner' : ''} ${!p.inHand ? 'out' : ''} ${t.variant}"
+           style="left:${g.x}%;top:${g.y}%">
+        <div class="seat-cards">${cards}</div>
+        <div class="seat-plate">
+          ${p.isHero ? avatarHTML(app.state.profile, 'sm') : `<span class="avatar sm" style="--ring:${arch?.color || '#888'}">${esc(arch?.short || '')}</span>`}
+          <div class="sp-text">
+            <b>${esc(p.name)}</b>
+            <small>${fmtChips(p.chips)}${p.position ? ` · ${esc(p.position)}` : ''}</small>
+          </div>
+        </div>
+        <div class="seat-act">${esc(p.lastAction || '')}${final && p.handEval && !p.folded ? ` · ${esc(p.handEval.name)}` : ''}</div>
+        ${!p.isHero && arch ? `<span class="seat-prof" style="color:${arch.color}">${esc(arch.label)}</span>` : ''}
+      </div>
+      ${p.bet > 0 ? `<div class="bet-chip" style="left:${g.bx}%;top:${g.by}%"><span class="chip-ico"></span>${fmtChips(p.bet)}</div>` : ''}
+      ${i === t.buttonIndex ? `<div class="dealer-btn" style="left:${g.dx}%;top:${g.dy}%">D</div>` : ''}`;
+  }).join('');
+
+  $('#pk-log-list').innerHTML = (t.log || []).map(l => `<li><span>${STREET_PT[l.street] || ''}</span>${esc(l.text)}</li>`).join('');
+  const ll = $('#pk-log-list'); ll.scrollTop = ll.scrollHeight;
+  updateHud();
+}
+
+function updateHud() {
+  if (!ctx) return;
+  const t = ctx.table;
+  const hero = t.players[ctx.heroSeat];
+  if (!hero.cards.length) return;
+  const ev = evaluateForVariant(t.variant, hero.cards, t.board);
+  $('#hud-hand').textContent = hero.folded ? 'Desistiu' : ev.name;
+  const sit = ctx.situation;
+  if (sit && t.toAct === ctx.heroSeat) {
+    $('#hud-eq').textContent = `${String(sit.equity).replace('.', ',')}%`;
+    $('#hud-eq').title = `Contra ${sit.opps} oponente(s), Monte Carlo`;
+    $('#hud-po').textContent = sit.toCall > 0 ? `${sit.rec.potOdds.toFixed(1).replace('.', ',')}%` : '—';
+    $('#hud-outs').textContent = t.board.length >= 3 && t.board.length < 5 ? sit.outs : '—';
+  } else if (t.toAct === ctx.heroSeat) {
+    $('#hud-eq').textContent = '…';
+  }
+}
