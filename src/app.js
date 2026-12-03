@@ -182,6 +182,22 @@ function onboarding() {
   });
 }
 
+/* ---------------- Bloqueio de cópia e de zoom ---------------- */
+// Campos de formulário (nome, cartas da calculadora, admin) continuam aceitando copiar e colar.
+const isField = el => !!el?.closest?.('input, textarea, select, [contenteditable="true"]');
+['copy', 'cut', 'paste'].forEach(ev => document.addEventListener(ev, e => { if (!isField(e.target)) e.preventDefault(); }));
+document.addEventListener('selectstart', e => { if (!isField(e.target)) e.preventDefault(); });
+document.addEventListener('dragstart', e => { if (!isField(e.target)) e.preventDefault(); });
+// iOS Safari ignora user-scalable=no: bloqueia o gesto de pinça.
+['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// O zoom por toque duplo é bloqueado no CSS (touch-action: manipulation), sem cancelar toques rápidos em botões.
+// Desktop: Ctrl/⌘ + roda do mouse e Ctrl/⌘ + (+ − 0).
+document.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) e.preventDefault(); }, { passive: false });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && ['+', '=', '-', '_', '0'].includes(e.key)) e.preventDefault();
+});
+
 /* ---------------- Inicialização ---------------- */
 app.onChange(renderHeader);
 renderHeader();

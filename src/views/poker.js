@@ -520,11 +520,11 @@ function seatGeometry(index, n) {
   // Em telas estreitas os assentos laterais ficam mais para dentro, para não sair da tela.
   // As fichas de aposta e o botão do dealer também vêm para dentro, para não cobrir os assentos.
   const narrow = window.matchMedia('(max-width: 640px)').matches;
-  const rx = narrow ? 36 : 47;
+  // No celular a mesa é oval em pé (mesma geometria do simulador mobile).
   return {
-    x: 50 + rx * Math.cos(a), y: 50 + 44 * Math.sin(a),
-    bx: 50 + (narrow ? 20 : 30) * Math.cos(a), by: 50 + (narrow ? 25 : 27) * Math.sin(a),
-    dx: 50 + (narrow ? 26 : 37) * Math.cos(a + 0.28), dy: 50 + (narrow ? 31 : 33) * Math.sin(a + 0.28)
+    x: 50 + (narrow ? 37 : 47) * Math.cos(a), y: 50 + (narrow ? 41 : 44) * Math.sin(a),
+    bx: 50 + (narrow ? 21 : 30) * Math.cos(a), by: 50 + (narrow ? 25 : 27) * Math.sin(a),
+    dx: 50 + (narrow ? 27 : 37) * Math.cos(a + 0.28), dy: 50 + (narrow ? 31 : 33) * Math.sin(a + 0.28)
   };
 }
 

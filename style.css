@@ -36,7 +36,11 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; } /* manipulation: sem zoom por toque duplo */
+/* Sem seleção de texto, menu de cópia ao segurar o dedo e destaque azul ao tocar; campos de formulário continuam editáveis. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+img, svg { -webkit-user-drag: none; }
 html.large-text { font-size: 112.5%; }
 body {
   font-family: var(--font);
@@ -844,8 +848,9 @@ input[type="file"]::file-selector-button {
   .tb-tools { gap: 6px; flex-wrap: nowrap; }
   .tb-info { gap: 4px 8px; font-size: 0.64rem; margin-right: auto; min-width: 0; line-height: 1.3; }
   .tb-info b { flex-basis: 100%; font-size: 0.72rem; }
-  .poker-table { aspect-ratio: 0.9; }
-  .poker-stage { padding: 30px 0 40px; }
+  /* Mesa oval em pé, centralizada (formato 299 × 523 definido no simulador mobile). */
+  .poker-table { width: min(299px, 77vw); aspect-ratio: 299 / 523; margin: 0 auto; }
+  .poker-stage { padding: 6px 0 10px; }
   .poker-main { padding-bottom: 104px; }
   .action-dock {
     position: fixed; left: 8px; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 45;
@@ -859,7 +864,7 @@ input[type="file"]::file-selector-button {
   .action-dock .act, .action-dock .act.raise { grid-column: auto; order: 0; padding: 11px 4px; font-size: 0.74rem; border-radius: 12px; }
   .action-dock kbd { display: none; }
   .step { width: 26px; height: 26px; }
-  .felt { inset: 13% 9%; }
+  .felt { inset: 11% 9%; }
   .felt-logo { display: none; }
   .seat { width: 92px; }
   .seat-plate { min-width: 0; max-width: 92px; padding: 3px 6px 3px 3px; gap: 4px; }
