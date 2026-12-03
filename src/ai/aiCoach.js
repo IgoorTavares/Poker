@@ -108,12 +108,12 @@ export function buildHandReport({ table, heroSeat, decisions }) {
 
   const rows = decisions.map(d => `
     <tr class="g-${d.grade.grade}">
-      <td>${STREET_PT[d.street] || d.street}<small>${esc(d.position)}</small></td>
-      <td>${d.toCall > 0 ? `Pagar ${fmtChips(d.toCall)} num pote de ${fmtChips(d.pot)}` : `Sem aposta · pote ${fmtChips(d.pot)}`}</td>
-      <td><strong>${ACTION_PT[d.action] || d.action}${d.amount ? ` ${fmtChips(d.amount)}` : ''}</strong></td>
-      <td>${n1(d.equity)}%${d.outs ? `<small>${d.outs} outs</small>` : ''}</td>
-      <td>${d.toCall > 0 ? `${n1(d.rec.potOdds)}%` : '—'}</td>
-      <td><span class="grade ${d.grade.grade}">${d.grade.label}</span><small>Melhor: ${ACTION_PT[d.rec.best]}</small></td>
+      <td data-label="Rua">${STREET_PT[d.street] || d.street}<small>${esc(d.position)}</small></td>
+      <td data-label="Situação">${d.toCall > 0 ? `Pagar ${fmtChips(d.toCall)} num pote de ${fmtChips(d.pot)}` : `Sem aposta · pote ${fmtChips(d.pot)}`}</td>
+      <td data-label="Sua ação"><strong>${ACTION_PT[d.action] || d.action}${d.amount ? ` ${fmtChips(d.amount)}` : ''}</strong></td>
+      <td data-label="Equidade">${n1(d.equity)}%${d.outs ? `<small>${d.outs} outs</small>` : ''}</td>
+      <td data-label="Pot odds">${d.toCall > 0 ? `${n1(d.rec.potOdds)}%` : '—'}</td>
+      <td data-label="Avaliação"><span class="grade ${d.grade.grade}">${d.grade.label}</span><small>Melhor: ${ACTION_PT[d.rec.best]}</small></td>
     </tr>
     <tr class="why"><td colspan="6">${esc(d.rec.why)}</td></tr>`).join('');
 

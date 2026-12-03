@@ -28,6 +28,10 @@ export function render(root, params = {}) {
     </div>
     <div id="trainer-stage"></div>`;
 
+  // Na faixa horizontal (celular), traz o exercício atual para a vista.
+  const grid = $('.trainer-grid', root), act = $('.trainer-card.active', root);
+  if (act && grid.scrollWidth > grid.clientWidth) grid.scrollLeft = act.offsetLeft - grid.offsetLeft - 8;
+
   if (params.kind === 'calc') renderCalculator($('#trainer-stage'));
   else if (kind) { session = { total: 0, correct: 0 }; renderExercise($('#trainer-stage'), kind); }
   else $('#trainer-stage').innerHTML = '<div class="panel empty-state"><p>Escolha um simulador acima para começar.</p></div>';

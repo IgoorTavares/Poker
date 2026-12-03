@@ -59,6 +59,12 @@ export function render(root, params = {}) {
       <article class="lesson panel" id="lesson">${mod ? lessonHTML(trackId, mod, idx, list) : '<p>Nenhum módulo nesta trilha.</p>'}</article>
     </div>`;
 
+  // Nas faixas horizontais (celular), centraliza a trilha e o módulo atuais sem rolar a página.
+  for (const [box, sel] of [['.track-list', '.track.active'], ['.module-list', 'a.active']]) {
+    const c = $(box, root), a = $(sel, root);
+    if (c && a && c.scrollWidth > c.clientWidth) c.scrollLeft = a.offsetLeft - c.clientWidth / 2 + a.offsetWidth / 2;
+  }
+
   if (!mod) return;
   $$('[data-practice]', root).forEach(b => b.addEventListener('click', () => window.dispatchEvent(new CustomEvent('ca:action', { detail: b.dataset.practice }))));
   $$('.locked', root).forEach(a => a.addEventListener('click', e => { e.preventDefault(); }));

@@ -41,6 +41,7 @@ export function render(root) {
             <div class="bet-amount"><span>Total apostado</span><b id="rl-total">0</b></div>
             <div class="bet-picker" id="rl-chips">${CHIPS.map(c => `<button class="chip-btn ${c === chip ? 'active' : ''}" data-chip="${c}"><span>${c}</span></button>`).join('')}</div>
             <div class="rl-buttons">
+              <span class="rl-bar-total">Aposta <b id="rl-bar-total">0</b></span>
               <button class="btn ghost" id="rl-clear">Limpar</button>
               <button class="btn ghost" id="rl-repeat">Repetir</button>
               <button class="btn gold lg" id="rl-spin">Girar</button>
@@ -138,6 +139,7 @@ function drawBoard() {
     b.addEventListener('mouseenter', () => showMath(b.dataset.key));
   });
   $('#rl-total').textContent = fmtChips(totalBet());
+  $('#rl-bar-total').textContent = fmtChips(totalBet());
 }
 
 function placeBet(key) {
@@ -192,6 +194,8 @@ function spin() {
   const target = -pocketIndex * seg;
   const base = rotation - (rotation % 360);
   rotation = base - 360 * 5 + target;
+  // No celular o tabuleiro fica abaixo da roda: rola até a roda para o jogador ver o giro.
+  if (window.matchMedia('(max-width: 640px)').matches) $('.wheel-wrap')?.scrollIntoView({ behavior: motionOff() ? 'auto' : 'smooth', block: 'center' });
   const rotor = $('#rl-rotor');
   const reduce = motionOff();
   rotor.style.transition = reduce ? 'none' : 'transform 4.2s cubic-bezier(.17,.67,.2,1)';

@@ -102,6 +102,12 @@ export function render(root) {
           <td><button class="btn ghost sm" data-hand="${i}">Ver</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhuma mão jogada ainda. <a class="link" href="#/jogar/holdem">Ir para a mesa →</a></p>'}
     </div>`;
 
+  // Rótulo de cada célula = título da coluna (no celular a tabela vira cartões; ver .data-table no CSS).
+  $$('.data-table', root).forEach(tb => {
+    const heads = $$('thead th', tb).map(th => th.textContent.trim());
+    $$('tbody tr', tb).forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i]; }));
+  });
+
   $$('[data-hand]', root).forEach(b => b.addEventListener('click', () => {
     const h = s.handHistory[Number(b.dataset.hand)];
     const body = openModal({

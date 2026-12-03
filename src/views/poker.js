@@ -387,15 +387,16 @@ function renderTableScreen() {
   const c = ctx.cfg;
   rootEl.innerHTML = `
     <div class="table-bar">
-      <button class="btn ghost sm" id="pk-leave">← Sair da mesa</button>
+      <button class="btn ghost sm" id="pk-leave" aria-label="Sair da mesa">← <span class="lbl">Sair da mesa</span></button>
       <div class="tb-info"><b>${variantName(c.variant)}</b><span>Blinds ${SB}/${BB}</span><span>${DIFFICULTY_LEVELS[c.difficulty]?.label || BOT_ARCHETYPES[c.difficulty]?.label}</span><span id="pk-handno"></span></div>
       <div class="tb-tools">
-        <button class="btn ghost sm ${c.hud ? 'on' : ''}" id="pk-hud-toggle" title="Telemetria">Σ Telemetria</button>
-        <button class="btn ghost sm ${c.coach ? 'on' : ''}" id="pk-coach-toggle">🎓 Professor</button>
-        <button class="btn ghost sm" id="pk-log-toggle">☰ Histórico</button>
+        <button class="btn ghost sm ${c.hud ? 'on' : ''}" id="pk-hud-toggle" title="Telemetria" aria-label="Telemetria">Σ <span class="lbl">Telemetria</span></button>
+        <button class="btn ghost sm ${c.coach ? 'on' : ''}" id="pk-coach-toggle" title="Professor IA" aria-label="Professor IA">🎓 <span class="lbl">Professor</span></button>
+        <button class="btn ghost sm" id="pk-log-toggle" title="Histórico da mão" aria-label="Histórico da mão">☰ <span class="lbl">Histórico</span></button>
       </div>
     </div>
     <div class="poker-layout">
+      <div class="poker-main">
       <div class="poker-stage">
         <div class="poker-table ${c.variant}">
           <div class="felt">
@@ -410,8 +411,6 @@ function renderTableScreen() {
         </div>
         <div class="result-banner" id="pk-result"></div>
       </div>
-      <aside class="hand-log" id="pk-log"><h4>Histórico da mão</h4><ol id="pk-log-list"></ol></aside>
-    </div>
     <div class="hud ${c.hud ? '' : 'hidden'}" id="pk-hud">
       <div><span>Sua mão</span><b id="hud-hand">—</b></div>
       <div><span>Equidade</span><b id="hud-eq" class="gold-txt">—</b></div>
@@ -420,6 +419,9 @@ function renderTableScreen() {
       <button class="btn ghost sm" id="pk-hint-btn">🎓 Dica</button>
     </div>
     <div class="hint-bar" id="pk-hint"></div>
+      </div>
+      <div class="poker-side">
+    <aside class="hand-log" id="pk-log"><h4>Histórico da mão</h4><ol id="pk-log-list"></ol></aside>
     <div class="action-dock" id="pk-actions">
       <button class="act fold" data-act="fold">Fold <kbd>F</kbd></button>
       <button class="act call" data-act="call">Check <kbd>C</kbd></button>
@@ -434,6 +436,8 @@ function renderTableScreen() {
         </div>
       </div>
       <button class="act raise" data-act="raise">Raise <span id="pk-raise-amt"></span> <kbd>R</kbd></button>
+    </div>
+      </div>
     </div>`;
 
   $('#pk-leave').addEventListener('click', async () => {
@@ -514,11 +518,13 @@ function seatGeometry(index, n) {
   const rel = (index - ctx.heroSeat + n) % n;
   const a = (90 + (rel * 360) / n) * (Math.PI / 180);
   // Em telas estreitas os assentos laterais ficam mais para dentro, para não sair da tela.
-  const rx = window.matchMedia('(max-width: 640px)').matches ? 36 : 47;
+  // As fichas de aposta e o botão do dealer também vêm para dentro, para não cobrir os assentos.
+  const narrow = window.matchMedia('(max-width: 640px)').matches;
+  const rx = narrow ? 36 : 47;
   return {
     x: 50 + rx * Math.cos(a), y: 50 + 44 * Math.sin(a),
-    bx: 50 + 30 * Math.cos(a), by: 50 + 27 * Math.sin(a),
-    dx: 50 + 37 * Math.cos(a + 0.28), dy: 50 + 33 * Math.sin(a + 0.28)
+    bx: 50 + (narrow ? 20 : 30) * Math.cos(a), by: 50 + (narrow ? 25 : 27) * Math.sin(a),
+    dx: 50 + (narrow ? 26 : 37) * Math.cos(a + 0.28), dy: 50 + (narrow ? 31 : 33) * Math.sin(a + 0.28)
   };
 }
 
