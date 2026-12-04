@@ -1,6 +1,7 @@
 import { chenScore, startingHandLabel, cardId } from '../core/pokerRules.js';
 import { BOT_ARCHETYPES, describeLikelyRange, positionGroup } from './botProfiles.js';
 import { esc, fmtChips } from '../utils/format.js';
+import { pushThreshold, callThreshold } from '../core/ranges.js';
 
 /**
  * Professor Virtual. Todas as probabilidades vêm do motor matemático (Monte Carlo + contagem exata de outs);
@@ -18,8 +19,37 @@ export const MISTAKE_INFO = {
   call_without_odds: { label: 'Pagar sem pot odds', module: 'pk-8' },
   overfold:          { label: 'Desistir com equidade suficiente', module: 'pk-9' },
   missed_value:      { label: 'Não apostar mãos fortes por valor', module: 'pk-7' },
-  over_aggressive:   { label: 'Agressividade sem equidade', module: 'pk-11' }
+  over_aggressive:   { label: 'Agressividade sem equidade', module: 'pk-11' },
+  pushfold_tight:    { label: 'Desistir demais com stack curto (push/fold)', module: 'pk-13' },
+  pushfold_loose:    { label: 'All-in ou call com mão fraca no stack curto', module: 'pk-13' },
+  pushfold_passive:  { label: 'Limp ou raise pequeno com stack curto (o certo é all-in)', module: 'pk-13' }
 };
+
+/**
+ * Stack curto (≤ 12 BB) no pré-flop do Hold'em: estratégia push/fold.
+ * ctx: { cards, position, stackBB, toCall, pot, currentBet, bigBlind, bubble }
+ */
+export function recommendShortStack(ctx) {
+  const { cards, position, stackBB, toCall, pot, currentBet, bigBlind, bubble } = ctx;
+  const potOdds = toCall > 0 ? (toCall / (pot + toCall)) * 100 : 0;
+  const chen = chenScore(cards[0], cards[1]);
+  const label = startingHandLabel(cards[0], cards[1]);
+  const bb = Math.max(1, Math.round(stackBB));
+  const icmTxt = bubble ? ' Estamos na bolha: pelo ICM, perder o stack custa mais do que dobrá-lo rende — aperte um pouco.' : '';
+  if (currentBet <= bigBlind) {
+    const th = pushThreshold(stackBB, position, { bubble });
+    if (toCall === 0) {
+      return chen >= th
+        ? { best: 'raise', acceptable: ['check'], shove: true, why: `${label} (Chen ${chen}) com ${bb} BB: vá all-in — o pote tem limps que você ganha sem showdown muitas vezes.${icmTxt}`, potOdds, wrongPassive: 'pushfold_passive' }
+        : { best: 'check', acceptable: [], why: `${label} (Chen ${chen}) com ${bb} BB: veja o flop de graça.`, potOdds, wrongPlay: 'pushfold_loose' };
+    }
+    if (chen >= th) return { best: 'raise', acceptable: [], shove: true, why: `Push/fold com ${bb} BB: ${label} (Chen ${chen}) está no range de all-in do ${position} (mínimo ${th}). Com stack curto, raise e desistir desperdiça fichas — o all-in ganha os blinds quando todos desistem e ainda tem equidade quando é pago.${icmTxt}`, potOdds, wrongFold: 'pushfold_tight', wrongPassive: 'pushfold_passive' };
+    return { best: 'fold', acceptable: [], why: `Push/fold com ${bb} BB: ${label} (Chen ${chen}) está abaixo do range de all-in do ${position} (mínimo ${th}). Espere uma mão melhor ou uma posição mais tardia.${icmTxt}`, potOdds, wrongPlay: 'pushfold_loose' };
+  }
+  const th = callThreshold(stackBB, { isBB: position === 'BB', bubble });
+  if (chen >= th) return { best: 'raise', acceptable: ['call'], shove: true, why: `Diante de um aumento, com ${bb} BB e ${label} (Chen ${chen} ≥ ${th}): all-in. Pagar e desistir depois desperdiça o seu stack.${icmTxt}`, potOdds, wrongFold: 'pushfold_tight' };
+  return { best: 'fold', acceptable: [], why: `Para pagar um all-in/aumento com ${bb} BB é preciso Chen ≥ ${th}${position === 'BB' ? '' : ' (fora do Big Blind é mais apertado)'}; ${label} tem ${chen}. Quem paga só ganha no showdown.${icmTxt}`, potOdds, wrongPlay: 'pushfold_loose' };
+}
 
 /** Chen mínimo para abrir com raise quando todos desistiram antes (régua didática simplificada). */
 export const OPEN_THRESHOLD = { early: 9, middle: 8, late: 6, blinds: 7 };

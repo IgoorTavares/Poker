@@ -211,7 +211,7 @@ export const CURRICULUM = {
         ['Bolha', 'Perto da premiação, stacks médios devem evitar confrontos arriscados; stacks grandes podem pressionar.']
       ],
       example: 'Com 10 BB no Button e A♦ 8♣, o padrão é all-in em vez de um raise pequeno.',
-      practice: { label: 'Jogar Heads-Up', action: 'play:holdem:advanced:2' },
+      practice: { label: 'Jogar um Sit & Go', action: 'play:holdem:intermediate:6:sng' },
       quiz: [
         q('O que é ICM?', ['O valor em premiação do seu stack', 'A velocidade do baralho', 'Um tipo de blefe'], 0, ''),
         q('Com ~10 BB, a estratégia mais comum é…', ['Limp e fold', 'Push/fold (all-in ou desistir)', 'Raise mínimo'], 1, ''),
@@ -466,7 +466,7 @@ export const CURRICULUM = {
         ['Point', 'Depois do point, a Pass Line ganha se o point sair antes do 7.']
       ],
       example: 'Point = 4 (3 combinações) contra o 7 (6 combinações): a chance de fazer o point é 3/9 = 33,3%.',
-      practice: null,
+      practice: { label: 'Mesa de Craps', action: 'play:craps' },
       quiz: [
         q('Total mais provável com dois dados?', ['6', '7', '12'], 1, ''),
         q('No come-out, 7 ou 11 na Pass Line…', ['Ganha', 'Perde', 'Vira point'], 0, ''),
@@ -481,11 +481,29 @@ export const CURRICULUM = {
         ['Apostas de centro', 'Any 7, Hardways e proposições têm vantagens altas (9% a 17%). Evite.']
       ],
       example: 'Any 7 paga 4:1, mas a chance é 1/6: EV = 1/6 × 4 − 5/6 = −16,7%.',
-      practice: null,
+      practice: { label: 'Mesa de Craps', action: 'play:craps' },
       quiz: [
         q('Vantagem da casa da Pass Line?', ['1,41%', '5,26%', '16,7%'], 0, ''),
         q('Qual aposta não tem vantagem da casa?', ['Any 7', 'Odds', 'Hardway'], 1, ''),
         q('Apostas de centro (proposições) são…', ['As melhores', 'As de maior vantagem da casa', 'Sem risco'], 1, '')
+      ]
+    },
+    {
+      id: 'cr-3', level: 'Avançado', title: 'Come, Place, Field e a Jogada de Menor Custo',
+      sections: [
+        ['Come e Don\'t Come', 'Funcionam como uma Pass/Don\'t Pass particular que começa no lançamento seguinte: 7 ou 11 ganha o Come, 2/3/12 perde; outro número faz a aposta “viajar” para aquele número e esperar por ele antes do 7.'],
+        ['Odds 3-4-5x', 'Com point 4 ou 10 você pode pôr até 3x a aposta da linha em Odds (paga 2:1); no 5/9, até 4x (paga 3:2); no 6/8, até 5x (paga 6:5). Em todos os casos a vitória máxima das Odds é 6x a aposta da linha. Pass Line + Odds máximas baixa a vantagem total para cerca de 0,37%.'],
+        ['Place', 'Aposta direta num número contra o 7, sem passar pelo come-out. 6 e 8 pagam 7:6 (casa 1,52%) — use múltiplos de 6. 5/9 pagam 7:5 (4%) e 4/10 pagam 9:5 (6,67%). Ficam “off” no come-out.'],
+        ['Field e Hardways', 'O Field ganha em 7 totais, mas eles somam só 16 das 36 combinações; com o 12 pagando 3:1 a casa fica com 2,78%. Hard 6/8 (9:1) custa 9,09% e Hard 4/10 (7:1) custa 11,11%: perdem para o 7 e também para o mesmo total “fácil”.'],
+        ['Um plano barato', 'Pass Line no come-out → Odds máximas quando o point marcar → até dois Come com Odds. Tudo o mais na mesa custa mais caro, por mais emocionante que pareça.']
+      ],
+      example: 'Point 6, Pass Line 10 e Odds 50: se o 6 sair, a linha paga 10 e as Odds pagam 60 (6:5). Se o 7 sair primeiro, perde 60. Nas Odds, a chance (5/11) compensa exatamente o pagamento.',
+      practice: { label: 'Praticar na mesa de Craps', action: 'play:craps' },
+      quiz: [
+        q('Com point 5, quanto paga a aposta de Odds da Pass Line?', ['1:1', '3:2', '6:5'], 1, 'O 5 tem 4 combinações contra 6 do 7: proporção real 3:2.'),
+        q('Qual Place tem a menor vantagem da casa?', ['Place 4', 'Place 6', 'Place 9'], 1, 'Place 6/8: 1,52%.'),
+        q('Hard 8 perde quando sai…', ['Só o 7', 'O 7 ou um 8 “fácil” (ex.: 5+3)', 'Qualquer número'], 1, 'Hardway só ganha com o par exato (4+4).'),
+        q('Por que o Field não é tão bom quanto parece?', ['Ganha em 7 totais, mas eles somam só 16 de 36 combinações', 'Porque só paga no 12', 'Porque fica off no come-out'], 0, 'Os 4 totais que perdem (5, 6, 7, 8) somam 20 combinações.')
       ]
     }
   ],

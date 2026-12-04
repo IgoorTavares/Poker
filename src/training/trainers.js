@@ -6,6 +6,7 @@ import { OPEN_THRESHOLD } from '../ai/aiCoach.js';
 import { positionGroup } from '../ai/botProfiles.js';
 import { fmtPct } from '../utils/format.js';
 import { generateAdvanced } from './advancedTrainers.js';
+import { OMAHA_TRAINERS, generateOmaha } from './omahaTrainers.js';
 
 /**
  * Geradores de exercícios. Cada chamada cria um exercício novo e aleatório (repetível à vontade).
@@ -23,6 +24,7 @@ export const TRAINERS = [
   { id: 'potodds', title: 'Pot Odds & Outs', icon: '%', desc: 'Pagar ou desistir com um projeto?', category: 'potodds' },
   { id: 'preflop', title: 'Decisão Pré-Flop por Posição', icon: '◷', desc: 'Abrir ou desistir em cada posição.', category: 'preflop' },
   { id: 'equity', title: 'Estimativa de Equidade', icon: '≈', desc: 'Adivinhe sua chance real de vencer.', category: 'equity' },
+  ...OMAHA_TRAINERS,
   { id: 'blackjack', title: 'Estratégia Básica do Blackjack', icon: '21', desc: 'Hit, Stand, Double ou Split?', category: 'blackjack' },
   { id: 'casinoedge', title: 'Vantagem da Casa', icon: '◎', desc: 'Roleta e Baccarat: quanto custa cada aposta?', category: 'casino' }
 ];
@@ -36,7 +38,7 @@ export function generateExercise(kind) {
     case 'blackjack': return blackjackExercise();
     case 'casinoedge': return casinoEdgeExercise();
     default: {
-      const ex = generateAdvanced(kind);
+      const ex = generateAdvanced(kind) || generateOmaha(kind);
       if (ex) return ex;
       throw new Error(`Exercício desconhecido: ${kind}`);
     }

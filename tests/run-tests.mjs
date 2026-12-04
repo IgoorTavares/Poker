@@ -397,5 +397,155 @@ test('VE de trocar tudo bate com a enumeração esperada', () => {
   assert.ok(none.ev > 0.3 && none.ev < 0.4, `troca tudo VE ${none.ev}`); // ≈ 0,36 por moeda
 });
 
+console.log('\nCraps');
+const CR = await import('../src/core/craps.js');
+const crapsWith = (bets, point = null) => { const s = CR.newCrapsState(); Object.assign(s.bets, bets); s.point = point; return s; };
+test('come-out: natural, craps e point', () => {
+  let s = crapsWith({ pass: 10, dp: 10 });
+  let r = CR.resolveRoll(s, 5, 6);
+  assert.equal(r.credit, 20); assert.equal(s.bets.pass, 0); assert.equal(s.bets.dp, 0); // pass +10 (credita 20), dp perde
+  s = crapsWith({ pass: 10, dp: 10 });
+  r = CR.resolveRoll(s, 6, 6);
+  assert.equal(r.credit, 0); assert.equal(s.bets.dp, 10, '12 barrado: Don\'t Pass empata e fica');
+  s = crapsWith({ pass: 10 });
+  CR.resolveRoll(s, 2, 4);
+  assert.equal(s.point, 6); assert.equal(s.bets.pass, 10);
+});
+test('point feito e seven-out pagam Odds na proporção real', () => {
+  let s = crapsWith({ pass: 10, passOdds: 50 }, 6);
+  let r = CR.resolveRoll(s, 4, 2);
+  assert.equal(r.credit, 10 + 10 + 50 + 60); assert.equal(s.point, null);
+  s = crapsWith({ pass: 10, passOdds: 20 }, 4);
+  r = CR.resolveRoll(s, 3, 1);
+  assert.equal(r.credit, 10 + 10 + 20 + 40);
+  s = crapsWith({ dp: 10, dpOdds: 60 }, 4);
+  r = CR.resolveRoll(s, 3, 4);
+  assert.equal(r.credit, 20 + 60 + 30); // lay 60 contra o 4 ganha 30
+  s = crapsWith({ dp: 10, dpOdds: 60 }, 9);
+  r = CR.resolveRoll(s, 4, 5);
+  assert.equal(r.credit, 0);
+});
+test('Place, Hardways, Field e Come', () => {
+  let s = crapsWith({ place6: 12, place4: 10, hard8: 5, field: 10 }, 9);
+  let r = CR.resolveRoll(s, 4, 2); // 6 fácil
+  assert.equal(s.bets.place6, 12, 'place continua');
+  assert.equal(r.credit, 14, 'place 6 paga 7:6 (12 → 14); field perde no 6');
+  r = CR.resolveRoll(s, 5, 3); // 8 fácil: hard 8 perde
+  assert.equal(s.bets.hard8, 0);
+  s = crapsWith({ hard8: 5 }, 9); r = CR.resolveRoll(s, 4, 4); assert.equal(r.credit, 50);
+  s = crapsWith({ field: 10 }); r = CR.resolveRoll(s, 6, 6); assert.equal(r.credit, 40);
+  s = crapsWith({ place6: 12 }); r = CR.resolveRoll(s, 3, 4); assert.equal(s.bets.place6, 12, 'place off no come-out');
+  s = crapsWith({ come: 10 }, 5); CR.resolveRoll(s, 6, 4);
+  assert.equal(s.comePts[10], 10); assert.equal(s.bets.come, 0);
+  r = CR.resolveRoll(s, 5, 5); assert.equal(r.credit, 20); assert.ok(!s.comePts[10]);
+});
+test('regras de colocação: Odds limitadas a 3-4-5x', () => {
+  const s = crapsWith({ pass: 10 }, 6);
+  assert.equal(CR.maxOdds(s, 'passOdds'), 50);
+  assert.ok(CR.placeError(s, 'passOdds', 60));
+  assert.equal(CR.placeError(s, 'passOdds', 50), null);
+  assert.ok(CR.placeError(s, 'pass', 10), 'Pass Line não entra depois do point');
+  assert.ok(CR.placeError(crapsWith({}), 'come', 10), 'Come só com point');
+  assert.ok(!CR.isRemovable(s, 'pass'));
+});
+test('simulação: vantagem da Pass Line ≈ 1,41% e conservação de fichas', () => {
+  let bank = 0, wagered = 0;
+  const s = CR.newCrapsState();
+  for (let i = 0; i < 400000; i++) {
+    if (!s.point && !s.bets.pass) { s.bets.pass = 10; bank -= 10; }
+    const [a, b] = CR.rollDice();
+    const r = CR.resolveRoll(s, a, b);
+    bank += r.credit;
+    for (const e of r.events) if (e.outcome !== 'move' && e.outcome !== 'push') wagered += e.stake;
+  }
+  bank += CR.onTable(s); // aposta ainda em jogo volta para a conta
+  const edge = (-bank / wagered) * 100;
+  assert.ok(edge > 0.2 && edge < 2.6, `vantagem medida ${edge.toFixed(2)}%`);
+});
+
+console.log('\nTorneio, ranges, replay e perfis');
+const TN = await import('../src/core/tournament.js');
+const RG = await import('../src/core/ranges.js');
+const { recommendShortStack } = await import('../src/ai/aiCoach.js');
+const { trackVsProfile, profileInsights } = await import('../src/services/profileStats.js');
+test('prêmios do Sit & Go somam o total de buy-ins', () => {
+  for (const n of [2, 3, 5, 6, 9]) assert.equal(TN.prizePool(n, 500).reduce((a, b) => a + b, 0), n * 500);
+  assert.deepEqual(TN.prizePool(6, 500), [1500, 900, 600]);
+  assert.equal(TN.levelIndex(1), 0); assert.equal(TN.levelIndex(7), 1); assert.equal(TN.handsToNextLevel(1), 6);
+});
+test('ICM: soma = prêmios, stacks iguais dividem igual, líder vale menos que sua fatia de fichas', () => {
+  const pay = [500, 300, 200];
+  const eq = TN.icmEquity([1000, 1000, 1000, 1000], pay);
+  assert.ok(Math.abs(eq.reduce((a, b) => a + b, 0) - 1000) < 1e-6);
+  eq.forEach(x => assert.ok(Math.abs(x - 250) < 1e-6));
+  const e2 = TN.icmEquity([5000, 2000, 2000, 1000, 0], pay);
+  assert.ok(Math.abs(e2.reduce((a, b) => a + b, 0) - 1000) < 1e-6);
+  assert.equal(e2[4], 0);
+  assert.ok(e2[0] < 1000 * 0.5, 'líder: ICM < 50% do prêmio com 50% das fichas');
+  assert.ok(e2[3] > 1000 * 0.1, 'stack curto: ICM > 10% com 10% das fichas');
+});
+test('colocações: quem começou a mão com mais fichas fica à frente', () => {
+  const placed = new Map();
+  const ps = [{ chips: 3000, startChips: 1000 }, { chips: 0, startChips: 400 }, { chips: 0, startChips: 900 }, { chips: 1500, startChips: 1500 }];
+  const r = TN.assignPlaces(ps, placed);
+  assert.deepEqual(r, [{ seat: 2, place: 3 }, { seat: 1, place: 4 }]);
+  assert.equal(TN.assignPlaces(ps, placed).length, 0, 'não coloca duas vezes');
+});
+test('grade 13×13: 169 mãos e 1.326 combinações', () => {
+  assert.equal(RG.ALL_CELLS.length, 169);
+  assert.equal(RG.ALL_CELLS.reduce((a, c) => a + c.combos, 0), 1326);
+  assert.equal(RG.ALL_CELLS.find(c => c.i === 0 && c.j === 1).label, 'AKs');
+  assert.equal(RG.ALL_CELLS.find(c => c.i === 1 && c.j === 0).label, 'AKo');
+  assert.ok(RG.rangePercent(c => RG.opensFrom(c.chen, 'UTG')) < RG.rangePercent(c => RG.opensFrom(c.chen, 'BTN')));
+  for (const s of RG.PUSH_STACKS) assert.ok(RG.pushThreshold(s, 'UTG') >= RG.pushThreshold(s, 'BTN'));
+  assert.ok(RG.pushThreshold(5, 'BTN') <= RG.pushThreshold(12, 'BTN'), 'stack menor = range de all-in maior');
+  assert.equal(RG.classOf(...parseCards('Kh Ah')), 'AKs');
+});
+test('push/fold: AA vai all-in, 72o desiste, e o push é marcado como all-in', () => {
+  const base = { position: 'BTN', stackBB: 8, toCall: 40, pot: 60, currentBet: 40, bigBlind: 40, bubble: false };
+  const aa = recommendShortStack({ ...base, cards: parseCards('As Ad') });
+  assert.equal(aa.best, 'raise'); assert.ok(aa.shove);
+  assert.equal(recommendShortStack({ ...base, cards: parseCards('7c 2d') }).best, 'fold');
+  const vsRaise = recommendShortStack({ ...base, currentBet: 200, toCall: 200, pot: 260, cards: parseCards('Jc 8d') });
+  assert.equal(vsRaise.best, 'fold', 'pagar all-in exige mão melhor');
+});
+test('Sit & Go simulado: blinds sobem, fichas se conservam e sobra um vencedor', () => {
+  const players = Array.from({ length: 6 }, (_, i) => ({ name: `B${i}`, chips: 1500, profileKey: ['aggressive', 'recreational', 'shark'][i % 3] }));
+  const t = new PokerTable({ smallBlind: 10, bigBlind: 20, players });
+  const placed = new Map();
+  let hands = 0;
+  while (t.players.filter(p => p.chips > 0).length > 1 && hands < 600) {
+    [t.smallBlind, t.bigBlind] = TN.BLIND_LEVELS[TN.levelIndex(t.handNumber + 1)];
+    t.startHand(); hands++;
+    let guard = 0;
+    while (!t.handOver && guard++ < 300) t.act(t.toAct, decideBotAction(t, t.toAct));
+    assert.equal(t.players.reduce((a, p) => a + p.chips, 0), 9000, 'fichas conservadas');
+    TN.assignPlaces(t.players, placed);
+  }
+  assert.equal(t.players.filter(p => p.chips > 0).length, 1, `terminou em ${hands} mãos`);
+  assert.deepEqual([...placed.values()].sort((a, b) => a - b), [2, 3, 4, 5, 6]);
+});
+test('estatística por perfil: fold contra blefe e call que perde no showdown', () => {
+  const s = { vsProfile: {} };
+  const table = { players: [{ isHero: true, cards: [1], folded: false, net: -100 }, { profileKey: 'aggressive', cards: [1], folded: false }], wentToShowdown: false };
+  for (let k = 0; k < 5; k++) trackVsProfile(s, table, 0, [{ action: 'fold', vs: { pk: 'aggressive', seat: 1, bluff: k < 3 }, grade: { grade: 'ok' } }]);
+  const tbl2 = { ...table, wentToShowdown: true, players: [{ ...table.players[0] }, { profileKey: 'conservative', cards: [1], folded: false }] };
+  for (let k = 0; k < 5; k++) trackVsProfile(s, tbl2, 0, [{ action: 'call', vs: { pk: 'conservative', seat: 1, bluff: false }, grade: { grade: 'great' } }]);
+  assert.equal(s.vsProfile.aggressive.foldsToBluff, 3);
+  assert.equal(s.vsProfile.conservative.callsShown, 5);
+  const txt = profileInsights(s.vsProfile).map(x => x.text).join(' ');
+  assert.ok(/desiste demais contra Agressivo \(LAG\)/.test(txt), txt);
+  assert.ok(/paga demais contra Conservador \(NIT\)/.test(txt), txt);
+});
+test('treinos de Omaha: a mão correta do nuts realmente é o nuts', () => {
+  for (let k = 0; k < 4; k++) {
+    const ex = generateExercise('omahanuts');
+    const best = ex.options.map(o => evaluateOmaha(parseCards(o.label), ex.board).score);
+    const right = ex.options.findIndex(o => o.correct);
+    assert.equal(Math.max(...best), best[right]);
+    assert.equal(best.filter(x => x === best[right]).length, 1);
+  }
+});
+
 console.log(`\n${passed} passaram, ${failed} falharam\n`);
 process.exit(failed ? 1 : 0);

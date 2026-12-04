@@ -13,7 +13,9 @@ const blankGameStats = () => ({
   blackjack: { rounds: 0, won: 0, lost: 0, push: 0, decisions: 0, correct: 0, net: 0 },
   roulette: { spins: 0, wagered: 0, returned: 0 },
   baccarat: { rounds: 0, wagered: 0, returned: 0 },
-  videopoker: { hands: 0, wagered: 0, returned: 0, decisions: 0, correct: 0 }
+  videopoker: { hands: 0, wagered: 0, returned: 0, decisions: 0, correct: 0 },
+  craps: { rolls: 0, wagered: 0, returned: 0 },
+  sng: { played: 0, cashes: 0, wins: 0, net: 0, best: 0 }
 });
 
 export function defaultState() {
@@ -24,6 +26,7 @@ export function defaultState() {
     settings: { sound: true, reduceMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, largeText: false, highContrast: false, sessionReminderMin: 60, coach: true, botSpeed: 'normal' },
     chips: 5000,
     tableStack: 0,
+    crapsOnTable: 0,
     xp: 0,
     xpLog: {},
     stats: blankGameStats(),
@@ -37,6 +40,7 @@ export function defaultState() {
     customModules: [],
     handHistory: [],
     opponents: {},
+    vsProfile: {},
     achievements: {},
     daily: { date: '', progress: {}, done: [] },
     weekly: { week: '', xp: 0 },
@@ -75,6 +79,7 @@ export function loadUserState() {
       const s = deepMerge(defaultState(), JSON.parse(raw));
       // fichas que ficaram na mesa (aba fechada no meio da sessão) voltam para a banca
       if (s.tableStack > 0) { s.chips += s.tableStack; s.tableStack = 0; }
+      if (s.crapsOnTable > 0) { s.chips += s.crapsOnTable; s.crapsOnTable = 0; } // apostas que ficaram na mesa de dados
       return s;
     }
     const legacy = localStorage.getItem(LEGACY_KEY);

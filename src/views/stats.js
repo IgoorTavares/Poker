@@ -6,6 +6,9 @@ import { TRAINERS } from '../training/trainers.js';
 import { TRACKS, findModule } from '../academy/curriculum.js';
 import { trackProgress, levelInfo } from '../services/gamification.js';
 import { wireModuleLinks } from './poker.js';
+import { openReplay } from './replay.js';
+import { profileInsights, vsPct } from '../services/profileStats.js';
+import { BOT_ARCHETYPES } from '../ai/botProfiles.js';
 
 function mistakeLabel(key, s) {
   if (MISTAKE_INFO[key]) return { label: `Mesa: ${MISTAKE_INFO[key].label}`, href: `#/academia/poker/${MISTAKE_INFO[key].module}`, action: 'Revisar módulo' };
@@ -25,7 +28,7 @@ export function render(root) {
   const s = app.state;
   const st = s.stats;
   const pokerHands = st.holdem.hands + st.omaha.hands;
-  const games = pokerHands + st.blackjack.rounds + st.roulette.spins + st.baccarat.rounds + st.videopoker.hands;
+  const games = pokerHands + st.blackjack.rounds + st.roulette.spins + st.baccarat.rounds + st.videopoker.hands + st.craps.rolls;
   const trainAcc = s.training.total ? Math.round((s.training.correct / s.training.total) * 100) : null;
   const quizAcc = s.quiz.total ? Math.round((s.quiz.correct / s.quiz.total) * 100) : null;
   const decAcc = s.coach.decisions ? Math.round(((s.coach.great + s.coach.ok * 0.6) / s.coach.decisions) * 100) : null;
@@ -37,6 +40,8 @@ export function render(root) {
   const days = [...Array(14)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - (13 - i)); return todayKey(d); });
   const maxXp = Math.max(10, ...days.map(d => s.xpLog[d] || 0));
 
+  const vsRows = Object.entries(s.vsProfile || {}).filter(([pk, v]) => BOT_ARCHETYPES[pk] && v.hands).sort((a, b) => b[1].hands - a[1].hands);
+  const insights = profileInsights(s.vsProfile);
   const mistakes = Object.entries(s.mistakes).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const weakest = TRAINERS.map(t => ({ t, k: s.training.byKind[t.id] })).filter(x => x.k?.total >= 3)
     .sort((a, b) => a.k.correct / a.k.total - b.k.correct / b.k.total)[0];
@@ -87,8 +92,26 @@ export function render(root) {
           <tr><td>Roleta</td><td>${st.roulette.spins}</td><td>—</td><td class="${st.roulette.returned - st.roulette.wagered >= 0 ? 'pos' : 'neg'}">${fmtChips(st.roulette.returned - st.roulette.wagered)}</td><td>Retorno obtido ${rtp(st.roulette)} (teórico 97,3% europeia)</td></tr>
           <tr><td>Baccarat</td><td>${st.baccarat.rounds}</td><td>—</td><td class="${st.baccarat.returned - st.baccarat.wagered >= 0 ? 'pos' : 'neg'}">${fmtChips(st.baccarat.returned - st.baccarat.wagered)}</td><td>Retorno obtido ${rtp(st.baccarat)} (teórico 98,9% Banker)</td></tr>
           <tr><td>Video Poker</td><td>${st.videopoker.hands}</td><td>—</td><td class="${st.videopoker.returned - st.videopoker.wagered >= 0 ? 'pos' : 'neg'}">${fmtChips(st.videopoker.returned - st.videopoker.wagered)}</td><td>Jogada perfeita: ${st.videopoker.decisions ? `${Math.round((st.videopoker.correct / st.videopoker.decisions) * 100)}%` : '—'} · retorno ${rtp(st.videopoker)} (teórico 99,54%)</td></tr>
+          <tr><td>Sit & Go</td><td>${st.sng.played}</td><td>${st.sng.played ? `${st.sng.wins} vitórias · ${Math.round((st.sng.cashes / st.sng.played) * 100)}% no prêmio` : '—'}</td><td class="${st.sng.net >= 0 ? 'pos' : 'neg'}">${fmtChips(st.sng.net)}</td><td>${st.sng.best ? `Melhor colocação: ${st.sng.best}º lugar` : 'Treine push/fold e ICM na prática'}</td></tr>
+          <tr><td>Craps</td><td>${st.craps.rolls}</td><td>—</td><td class="${st.craps.returned - st.craps.wagered >= 0 ? 'pos' : 'neg'}">${fmtChips(st.craps.returned - st.craps.wagered)}</td><td>Retorno obtido ${rtp(st.craps)} (teórico 98,6% Pass Line; 100% nas Odds)</td></tr>
         </tbody></table></div>
       <p class="muted small">Saldo de fichas mede sorte e habilidade juntas; para avaliar sua evolução, priorize a qualidade das decisões e o acerto nos exercícios.</p>
+    </div>
+
+    <div class="panel">
+      <h3>Você contra cada perfil de bot</h3>
+      ${vsRows.length ? `
+        ${insights.length ? `<ul class="vs-insights">${insights.slice(0, 5).map(x => `<li class="${x.tone}"><span>${x.text}</span>${x.href ? `<a class="link" href="${x.href}">${esc(x.action)} →</a>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Ainda sem padrão claro de erro — os diagnósticos aparecem depois de algumas decisões contra cada perfil (mínimo de 4 casos).</p>'}
+        <div class="table-scroll"><table class="data-table">
+          <thead><tr><th>Perfil</th><th>Mãos juntos</th><th>Apostas enfrentadas</th><th>Fold</th><th>Fold contra blefe</th><th>Call → venceu no showdown</th><th>Erros (Professor)</th></tr></thead>
+          <tbody>${vsRows.map(([pk, v]) => { const a = BOT_ARCHETYPES[pk]; return `<tr>
+            <td><span style="color:${a.color}">●</span> ${esc(a.label)} (${esc(a.short)})</td><td>${v.hands}</td><td>${v.faced}</td>
+            <td>${v.faced ? `${vsPct(v.folds, v.faced)}%` : '—'}</td>
+            <td class="${v.folds >= 4 && v.foldsToBluff / v.folds >= 0.3 ? 'neg' : ''}">${v.folds ? `${v.foldsToBluff}/${v.folds}` : '—'}</td>
+            <td class="${v.callsShown >= 4 && v.callsWon / v.callsShown < 0.45 ? 'neg' : ''}">${v.callsShown ? `${v.callsWon}/${v.callsShown}` : '—'}</td>
+            <td>${v.decisions ? `${v.mistakes}/${v.decisions}` : '—'}</td></tr>`; }).join('')}</tbody></table></div>
+        <p class="muted small">“Fold contra blefe” usa a informação real do bot (ele sabe quando blefou). “Call → venceu” conta as vezes em que você pagou a aposta dele e a mão foi ao showdown.</p>`
+        : '<p class="muted">Jogue algumas mãos na mesa de Hold\'em ou Omaha para ver como você se sai contra cada perfil.</p>'}
     </div>
 
     <div class="panel">
@@ -101,8 +124,9 @@ export function render(root) {
           <td>${esc(h.cards.join(' '))}</td><td>${esc(h.board.join(' ') || '—')}</td><td>${esc(h.position)}</td>
           <td class="${h.net > 0 ? 'pos' : h.net < 0 ? 'neg' : ''}">${h.net > 0 ? '+' : ''}${fmtChips(h.net)}<small>${esc(h.handName)}</small></td>
           <td>${h.score}</td>
-          <td><button class="btn ghost sm" data-hand="${i}">Ver</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhuma mão jogada ainda. <a class="link" href="#/jogar/holdem">Ir para a mesa →</a></p>'}
+          <td><span class="hist-btns"><button class="btn gold sm" data-replay="${i}" ${h.replay ? '' : 'disabled title="Mão anterior ao replay"'}>▶ Replay</button><button class="btn ghost sm" data-hand="${i}">Análise</button></span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhuma mão jogada ainda. <a class="link" href="#/jogar/holdem">Ir para a mesa →</a></p>'}
     </div>`;
+  $$('[data-replay]', root).forEach(b => b.addEventListener('click', () => openReplay(s.handHistory[Number(b.dataset.replay)])));
 
   // Rótulo de cada célula = título da coluna (no celular a tabela vira cartões; ver .data-table no CSS).
   $$('.data-table', root).forEach(tb => {

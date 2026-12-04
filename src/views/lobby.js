@@ -10,7 +10,8 @@ const GAMES = [
   { id: 'blackjack', name: 'Blackjack', sub: 'Estratégia básica ao vivo', tag: '21', art: 'blackjack', href: '#/jogar/blackjack' },
   { id: 'roulette', name: 'Roleta', sub: 'Europeia e Americana', tag: 'EV', art: 'roulette', href: '#/jogar/roleta' },
   { id: 'baccarat', name: 'Baccarat', sub: 'Punto Banco · 8 baralhos', tag: 'Banca', art: 'baccarat', href: '#/jogar/baccarat' },
-  { id: 'videopoker', name: 'Video Poker', sub: 'Jacks or Better 9/6 · 99,54%', tag: 'Novo', art: 'videopoker', href: '#/jogar/videopoker' }
+  { id: 'videopoker', name: 'Video Poker', sub: 'Jacks or Better 9/6 · 99,54%', tag: 'Novo', art: 'videopoker', href: '#/jogar/videopoker' },
+  { id: 'craps', name: 'Craps', sub: 'Dados · Pass Line e Odds', tag: 'Novo', art: 'craps', href: '#/jogar/craps' }
 ];
 
 function gameArt(kind) {
@@ -21,6 +22,10 @@ function gameArt(kind) {
     case 'roulette': return `<div class="art-wheel"><span></span></div>`;
     case 'baccarat': return `<div class="art-cards"><span class="mini-card red">9<i>♦</i></span><span class="mini-card">K<i>♠</i></span><b class="art-badge">9</b></div>`;
     case 'videopoker': return `<div class="art-cards four"><span class="mini-card">10<i>♠</i></span><span class="mini-card">J<i>♠</i></span><span class="mini-card">Q<i>♠</i></span><span class="mini-card">K<i>♠</i></span><b class="art-badge">A♠</b></div>`;
+    case 'craps': {
+      const die = on => `<span class="die">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<i class="${on.includes(i) ? 'on' : ''}"></i>`).join('')}</span>`;
+      return `<div class="art-dice">${die([1, 3, 5, 7, 9])}${die([1, 9])}</div>`;
+    }
     default: return '';
   }
 }

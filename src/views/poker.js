@@ -6,8 +6,11 @@ import { PokerTable } from '../core/pokerEngine.js';
 import { evaluateForVariant, cardId } from '../core/pokerRules.js';
 import { monteCarloEquity, computeOuts } from '../core/equityEngine.js';
 import { BOT_ARCHETYPES, DIFFICULTY_LEVELS, decideBotAction, profileForSeat } from '../ai/botProfiles.js';
-import { recommendDecision, gradeDecision, buildHandReport } from '../ai/aiCoach.js';
+import { recommendDecision, recommendShortStack, gradeDecision, buildHandReport } from '../ai/aiCoach.js';
 import { openReloadModal } from '../ui/reload.js';
+import { SNG_BUYIN, SNG_STACK, BLIND_LEVELS, levelIndex, handsToNextLevel, prizePool, icmEquity, assignPlaces } from '../core/tournament.js';
+import { openReplay, buildReplay } from './replay.js';
+import { trackVsProfile } from '../services/profileStats.js';
 
 const SB = 10, BB = 20, BUY_IN = 2000;
 const BOT_NAMES = ['Vortex', 'Elena', 'Marcus', 'Kira', 'Bruno', 'Sofia', 'Diego', 'Yuki', 'Ravi', 'Nadia', 'Theo', 'Lara', 'Igor', 'Maya', 'Otto', 'Iris', 'Hugo', 'Vera'];
@@ -27,6 +30,7 @@ export function render(root, params = {}) {
   const defaultDiff = { beginner: 'beginner', intermediate: 'intermediate', advanced: 'advanced' }[s.profile.experience] || 'beginner';
   const difficulty = params.d && (DIFFICULTY_LEVELS[params.d] || BOT_ARCHETYPES[params.d]) ? params.d : defaultDiff;
   const seats = Math.min(9, Math.max(2, Number(params.s) || 6));
+  const format = params.f === 'sng' && variant === 'holdem' ? 'sng' : 'cash';
   const bankroll = s.chips;
 
   root.innerHTML = `
@@ -41,6 +45,12 @@ export function render(root, params = {}) {
     <div class="setup-grid">
       <form class="panel setup-form" id="pk-setup">
         <h3>Configurar a mesa</h3>
+        ${variant === 'holdem' ? `<label>Formato
+          <select name="format">
+            <option value="cash" ${format === 'cash' ? 'selected' : ''}>Mesa de cash (blinds fixos, recompra livre)</option>
+            <option value="sng" ${format === 'sng' ? 'selected' : ''}>Sit & Go (torneio com blinds subindo)</option>
+          </select>
+        </label>` : ''}
         <label>Jogadores
           <select name="seats">${[2, 3, 4, 5, 6, 7, 8, 9].map(n => `<option value="${n}" ${n === seats ? 'selected' : ''}>${n === 2 ? 'Heads-Up (você + 1 bot)' : `${n} jogadores (você + ${n - 1} bots)`}</option>`).join('')}</select>
         </label>
@@ -66,9 +76,9 @@ export function render(root, params = {}) {
           <label class="check"><input type="checkbox" name="hud" ${s.profile.experience !== 'advanced' ? 'checked' : ''}/> Telemetria matemática (equidade, pot odds, outs)</label>
           <label class="check"><input type="checkbox" name="hints" ${s.profile.experience === 'beginner' ? 'checked' : ''}/> Dicas durante a mão (modo iniciante)</label>
         </div>
-        <p class="muted small">Blinds ${SB}/${BB} · Buy-in ${fmtChips(Math.min(BUY_IN, bankroll))} fichas da sua banca (${fmtChips(bankroll)}).</p>
-        <button class="btn gold lg block" type="submit" ${bankroll < BB * 2 ? 'disabled' : ''}>Sentar à mesa</button>
-        ${bankroll < BB * 2 ? '<p class="small neg">Fichas insuficientes.</p>' : ''}
+        <p class="muted small" id="pk-format-info"></p>
+        <button class="btn gold lg block" type="submit" id="pk-sit">Sentar à mesa</button>
+        <p class="small neg hidden" id="pk-nochips">Fichas insuficientes.</p>
         <button class="btn ghost block" type="button" id="pk-reload">Recarregar fichas virtuais</button>
       </form>
       <div class="panel profiles-panel">
@@ -81,8 +91,24 @@ export function render(root, params = {}) {
       </div>
     </div>`;
 
+  const form = $('#pk-setup', root);
+  const syncFormat = () => {
+    const sng = form.format?.value === 'sng';
+    const n = Number(form.seats.value);
+    const need = sng ? SNG_BUYIN : BB * 2;
+    $('#pk-format-info', root).innerHTML = sng
+      ? `Buy-in <b>${fmtChips(SNG_BUYIN)}</b> da sua banca (${fmtChips(bankroll)}) · todos começam com ${fmtChips(SNG_STACK)} fichas de torneio · blinds sobem a cada 6 mãos · prêmios: ${prizePool(n).map((p, i) => `${i + 1}º ${fmtChips(p)}`).join(' · ')}.`
+      : `Blinds ${SB}/${BB} · Buy-in ${fmtChips(Math.min(BUY_IN, bankroll))} fichas da sua banca (${fmtChips(bankroll)}).`;
+    $('#pk-sit', root).textContent = sng ? 'Entrar no Sit & Go' : 'Sentar à mesa';
+    $('#pk-sit', root).disabled = bankroll < need;
+    $('#pk-nochips', root).classList.toggle('hidden', bankroll >= need);
+  };
+  form.format?.addEventListener('change', syncFormat);
+  form.seats.addEventListener('change', syncFormat);
+  syncFormat();
+
   $('#pk-reload', root).addEventListener('click', () => openReloadModal(() => render(root, params)));
-  $('#pk-setup', root).addEventListener('submit', e => {
+  form.addEventListener('submit', e => {
     e.preventDefault();
     const f = new FormData(e.target);
     s.settings.botSpeed = String(f.get('speed'));
@@ -90,6 +116,7 @@ export function render(root, params = {}) {
     app.save();
     startSession({
       variant,
+      format: f.get('format') === 'sng' ? 'sng' : 'cash',
       seats: Number(f.get('seats')),
       difficulty: String(f.get('difficulty')),
       speed: String(f.get('speed')),
@@ -101,24 +128,27 @@ export function render(root, params = {}) {
 }
 
 /* =============================== SESSÃO =============================== */
-function newBot(index, difficulty, usedNames) {
+function newBot(index, difficulty, usedNames, chips = BUY_IN) {
   const profileKey = profileForSeat(difficulty, index);
   const pool = BOT_NAMES.filter(n => !usedNames.has(n));
   const name = pool[Math.floor(Math.random() * pool.length)] || `Bot${index}`;
   usedNames.add(name);
-  return { name, profileKey, chips: BUY_IN, avatar: BOT_ARCHETYPES[profileKey].short };
+  return { name, profileKey, chips, avatar: BOT_ARCHETYPES[profileKey].short };
 }
 
 function startSession(cfg) {
   const s = app.state;
-  const buyIn = Math.min(BUY_IN, s.chips);
+  const sng = cfg.format === 'sng';
+  const buyIn = sng ? SNG_BUYIN : Math.min(BUY_IN, s.chips);
+  const stack = sng ? SNG_STACK : buyIn;
   s.chips -= buyIn;
-  s.tableStack = buyIn;
+  // No Sit & Go as fichas da mesa são de torneio: só o buy-in sai da banca (não há "tableStack" para devolver).
+  s.tableStack = sng ? 0 : buyIn;
   app.save();
 
   const used = new Set();
-  const players = [{ name: s.profile.name || 'Você', isHero: true, chips: buyIn }];
-  for (let i = 0; i < cfg.seats - 1; i++) players.push(newBot(i, cfg.difficulty, used));
+  const players = [{ name: s.profile.name || 'Você', isHero: true, chips: stack }];
+  for (let i = 0; i < cfg.seats - 1; i++) players.push(newBot(i, cfg.difficulty, used, stack));
 
   ctx = {
     cfg,
@@ -129,14 +159,75 @@ function startSession(cfg) {
     situation: null,
     lastReport: null,
     usedNames: used,
-    sessionStart: buyIn
+    sessionStart: buyIn,
+    sng: sng ? { buyIn, prizes: prizePool(cfg.seats), placed: new Map(), level: 0, finished: false, entrants: cfg.seats } : null
   };
   renderTableScreen();
   nextHand();
 }
 
+/** Sit & Go: elimina quem ficou sem fichas, sobe os blinds e encerra quando o herói cai ou vence. */
+function sngBetweenHands() {
+  const t = ctx.table, g = ctx.sng;
+  for (const { seat, place } of assignPlaces(t.players, g.placed)) {
+    const p = t.players[seat];
+    if (!p.isHero) toast(`${esc(p.name)} foi eliminado em <b>${place}º lugar</b>${g.prizes[place - 1] ? ` e leva ${fmtChips(g.prizes[place - 1])}` : ''}.`, 'info');
+  }
+  const hero = t.players[ctx.heroSeat];
+  const alive = t.players.filter(p => p.chips > 0).length;
+  if (hero.chips === 0) { finishSng(g.placed.get(ctx.heroSeat)); return false; }
+  if (alive === 1) { g.placed.set(ctx.heroSeat, 1); finishSng(1); return false; }
+  const lv = levelIndex(t.handNumber + 1);
+  if (lv !== g.level) {
+    g.level = lv;
+    toast(`⏫ Blinds subiram: <b>${fmtChips(BLIND_LEVELS[lv][0])}/${fmtChips(BLIND_LEVELS[lv][1])}</b> (nível ${lv + 1}).`, 'gold', 3200);
+  }
+  [t.smallBlind, t.bigBlind] = BLIND_LEVELS[lv];
+  return true;
+}
+
+function finishSng(place) {
+  const g = ctx.sng, s = app.state;
+  g.finished = true;
+  clearTimeout(ctx.timer);
+  const prize = g.prizes[place - 1] || 0;
+  s.chips += prize;
+  const st = s.stats.sng;
+  st.played++; if (prize) st.cashes++; if (place === 1) st.wins++;
+  st.net += prize - g.buyIn;
+  st.best = st.best ? Math.min(st.best, place) : place;
+  app.reward({ xp: 40 + (prize ? 60 : 0) + (place === 1 ? 100 : 0), metrics: {} });
+  if (prize) sfx.win(); else sfx.lose();
+  const t = ctx.table;
+  const ranking = t.players.map((p, i) => ({ p, place: g.placed.get(i) || 1 })).sort((a, b) => a.place - b.place);
+  $('#pk-result')?.classList.remove('show');
+  const body = openModal({
+    title: place === 1 ? '🏆 Você venceu o Sit & Go!' : `Sit & Go encerrado — ${place}º lugar`,
+    closable: false,
+    body: `<p>${prize ? `Prêmio de <b class="pos">${fmtChips(prize)}</b> fichas (buy-in ${fmtChips(g.buyIn)}: saldo <b class="${prize - g.buyIn >= 0 ? 'pos' : 'neg'}">${prize - g.buyIn >= 0 ? '+' : ''}${fmtChips(prize - g.buyIn)}</b>).` : `Fora da premiação. Prêmios só até o ${g.prizes.length}º lugar.`}</p>
+      <table class="mini-table"><tr><th>Lugar</th><th>Jogador</th><th>Prêmio</th></tr>
+        ${ranking.map(r => `<tr class="${r.p.isHero ? 'mine' : ''}"><td>${r.place}º</td><td>${esc(r.p.name)}${r.p.isHero ? '' : ` <small class="muted">${esc(BOT_ARCHETYPES[r.p.profileKey]?.label || '')}</small>`}</td><td>${g.prizes[r.place - 1] ? fmtChips(g.prizes[r.place - 1]) : '—'}</td></tr>`).join('')}
+      </table>
+      <p class="muted small">Revise as mãos com o replay em Estatísticas → Histórico de mãos.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" data-leave>Sair</button>
+        <button class="btn gold" data-again ${s.chips < SNG_BUYIN ? 'disabled' : ''}>Novo Sit & Go (${fmtChips(SNG_BUYIN)})</button>
+      </div>`
+  });
+  body.querySelector('[data-leave]').addEventListener('click', () => { closeModal(); ctx = null; location.hash = '#/jogar'; });
+  body.querySelector('[data-again]').addEventListener('click', () => {
+    const cfg = ctx.cfg;
+    closeModal();
+    ctx = null;
+    startSession(cfg);
+  });
+}
+
 function nextHand() {
   const t = ctx.table;
+  if (ctx.sng) {
+    if (ctx.sng.finished || !sngBetweenHands()) return;
+  } else
   // bots sem fichas saem e dão lugar a novos adversários
   t.players.forEach((p, i) => {
     if (!p.isHero && p.chips === 0) {
@@ -153,7 +244,10 @@ function nextHand() {
   ctx.lastReport = null;
   ctx.boardLen = 0;
   t.startHand();
-  app.state.tableStack = hero.chips;
+  if (ctx.sng) t.players.forEach((p, i) => { if (ctx.sng.placed.has(i)) p.lastAction = `${ctx.sng.placed.get(i)}º lugar`; });
+  ctx.replay = { steps: [], logIdx: 0 };
+  snap(-1);
+  if (!ctx.sng) app.state.tableStack = hero.chips;
   app.save();
   sfx.card();
   $('#pk-result').innerHTML = '';
@@ -175,10 +269,43 @@ function loop() {
     const rec = t.act(seat, d);
     rec.wasBluff = d.wasBluff;
     rec.reasoning = d.reasoning;
+    snap(seat);
     playActionSound(rec.type);
     updateUI();
     loop();
   }, SPEED[ctx.cfg.speed] || 650);
+}
+
+/** Foto do estado da mesa depois de cada ação, para o replay rua a rua. */
+function snap(seat, decision = -1) {
+  const t = ctx.table, r = ctx.replay;
+  if (!r) return;
+  const text = (t.log || []).slice(r.logIdx).map(l => l.text);
+  r.logIdx = (t.log || []).length;
+  r.steps.push({
+    s: t.street, b: t.board.length, p: t.pot(), a: seat, d: decision, t: text,
+    c: t.players.map(p => p.chips), bt: t.players.map(p => p.bet), f: t.players.map(p => (p.folded ? 1 : 0)).join('')
+  });
+}
+
+/** Quem colocou a aposta que o herói está enfrentando (último bet/raise da rua). */
+function currentAggressor() {
+  const t = ctx.table;
+  for (let k = t.actions.length - 1; k >= 0; k--) {
+    const a = t.actions[k];
+    if (a.street !== t.street) break;
+    if ((a.type === 'raise' || a.type === 'bet') && !a.isHero) return { seat: a.seat, pk: t.players[a.seat].profileKey, bluff: !!a.wasBluff };
+  }
+  return null;
+}
+
+/** Estado do torneio para o ICM e o painel. */
+function sngInfo() {
+  const t = ctx.table, g = ctx.sng;
+  const stacks = t.players.map(p => p.chips + (t.handOver ? 0 : p.totalBet));
+  const alive = stacks.filter(x => x > 0).length;
+  const icm = icmEquity(stacks, g.prizes.slice(0, Math.max(1, Math.min(g.prizes.length, alive))));
+  return { alive, bubble: alive === g.prizes.length + 1, icm, stacks };
 }
 
 function playActionSound(type) {
@@ -195,12 +322,22 @@ function computeSituation() {
   const iterations = t.variant === 'omaha' ? 350 : 900;
   const eq = monteCarloEquity({ variant: t.variant, hero: hero.cards, board: t.board, opponents: Math.max(1, Math.min(opps, 8)), iterations });
   const outs = computeOuts(t.variant, hero.cards, t.board).count;
-  const rec = recommendDecision({
-    variant: t.variant, street: t.street, position: hero.position, cards: hero.cards, board: t.board,
-    toCall: legal.toCall, pot: legal.pot, bigBlind: BB, currentBet: t.currentBet,
-    equity: eq.equity, outs, numOpp: opps, canRaise: legal.canRaise
-  });
-  return { legal, equity: eq.equity, outs, opps, rec, street: t.street, pot: legal.pot, toCall: legal.toCall, position: hero.position };
+  const bb = t.bigBlind;
+  // Stack efetivo: o menor entre o seu e o maior adversário ainda na mão.
+  const biggestOpp = Math.max(0, ...t.players.filter((p, i) => i !== ctx.heroSeat && p.inHand && !p.folded).map(p => p.chips + p.bet));
+  const stackBB = Math.min(hero.chips + hero.bet, biggestOpp) / bb;
+  const shortStack = t.variant === 'holdem' && t.street === 'preflop' && stackBB <= 12;
+  const rec = shortStack
+    ? recommendShortStack({
+      cards: hero.cards, position: hero.position, stackBB, toCall: legal.toCall, pot: legal.pot,
+      currentBet: t.currentBet, bigBlind: bb, bubble: !!ctx.sng && sngInfo().bubble
+    })
+    : recommendDecision({
+      variant: t.variant, street: t.street, position: hero.position, cards: hero.cards, board: t.board,
+      toCall: legal.toCall, pot: legal.pot, bigBlind: bb, currentBet: t.currentBet,
+      equity: eq.equity, outs, numOpp: opps, canRaise: legal.canRaise
+    });
+  return { legal, equity: eq.equity, outs, opps, rec, street: t.street, pot: legal.pot, toCall: legal.toCall, position: hero.position, vs: legal.toCall > 0 ? currentAggressor() : null, stackBB };
 }
 
 function heroTurn() {
@@ -223,7 +360,7 @@ function showHint(force = true) {
   const r = ctx.situation.rec;
   const labels = { fold: 'Fold', check: 'Check', call: 'Call', raise: ctx.table.currentBet ? 'Raise' : 'Apostar' };
   const el = $('#pk-hint');
-  el.innerHTML = `<b>🎓 Dica:</b> ${labels[r.best]} — ${esc(r.why)}`;
+  el.innerHTML = `<b>🎓 Dica:</b> ${r.shove && r.best === 'raise' ? 'All-in' : labels[r.best]} — ${esc(r.why)}`;
   el.classList.add('show');
   if (force) sfx.tick();
 }
@@ -236,9 +373,10 @@ function heroAct(type, amount) {
   const grade = gradeDecision(sit.rec, rec.type);
   ctx.decisions.push({
     street: sit.street, position: sit.position, toCall: sit.toCall, pot: sit.pot, equity: sit.equity,
-    outs: sit.outs, action: rec.type, amount: rec.amount, rec: sit.rec, grade
+    outs: sit.outs, action: rec.type, amount: rec.amount, rec: sit.rec, grade, vs: sit.vs, stackBB: sit.stackBB
   });
-  app.state.tableStack = t.players[ctx.heroSeat].chips;
+  snap(ctx.heroSeat, ctx.decisions.length - 1);
+  if (!ctx.sng) app.state.tableStack = t.players[ctx.heroSeat].chips;
   app.save();
   $('#pk-hint').classList.remove('show');
   playActionSound(rec.type);
@@ -260,14 +398,19 @@ function onHandEnd() {
   const st = s.stats[v];
   st.hands++;
   if (hero.net > 0) st.won++;
-  st.net += hero.net;
   if (t.wentToShowdown && !hero.folded) st.showdowns++;
-  for (const p of t.players) {
-    if (p.isHero || !p.cards.length) continue;
-    const o = (s.opponents[p.profileKey] ||= { hands: 0, net: 0 });
-    o.hands++; o.net += p.net;
+  if (!ctx.sng) {
+    // fichas de torneio não entram no saldo da banca
+    st.net += hero.net;
+    for (const p of t.players) {
+      if (p.isHero || !p.cards.length) continue;
+      const o = (s.opponents[p.profileKey] ||= { hands: 0, net: 0 });
+      o.hands++; o.net += p.net;
+    }
+    s.tableStack = hero.chips;
   }
-  s.tableStack = hero.chips;
+  trackVsProfile(s, t, ctx.heroSeat, ctx.decisions);
+  snap(-1);
 
   // Professor IA
   const report = buildHandReport({ table: t, heroSeat: ctx.heroSeat, decisions: ctx.decisions });
@@ -282,9 +425,11 @@ function onHandEnd() {
   s.handHistory.unshift({
     at: Date.now(), variant: v, cards: hero.cards.map(cardId), board: t.board.map(cardId),
     position: hero.position, net: hero.net, handName: hero.folded ? 'Desistiu' : heroEval?.name || '-',
-    score: report.score, log: t.log.map(l => l.text), report: report.html
+    score: report.score, log: t.log.map(l => l.text), report: report.html,
+    sng: !!ctx.sng, replay: buildReplay(t, ctx.heroSeat, ctx.replay.steps, ctx.decisions)
   });
   s.handHistory = s.handHistory.slice(0, 30);
+  ctx.lastReplay = s.handHistory[0];
 
   app.reward({
     xp: 5 + report.great * 8 + report.ok * 3,
@@ -296,17 +441,20 @@ function onHandEnd() {
   if (won) sfx.win(); else if (hero.net < 0 && !hero.folded) sfx.lose();
   const res = $('#pk-result');
   const lines = (t.results || []).map(r => `${esc(r.label)} ${fmtChips(r.amount)} → <b>${r.winners.map(i => esc(t.players[i].name)).join(' e ')}</b>${r.handName ? ` · ${esc(r.handName)}` : ''}${r.split ? ' (dividido)' : ''}`).join('<br/>');
+  const sngOver = ctx.sng && (hero.chips === 0 || t.players.filter(p => p.chips > 0).length === 1);
   res.innerHTML = `
     <div class="res-title ${won ? 'pos' : hero.net < 0 ? 'neg' : ''}">${won ? `Você ganhou +${fmtChips(hero.net)}` : hero.net < 0 ? `${fmtChips(hero.net)}` : 'Sem alteração'}</div>
     <div class="res-lines">${lines}</div>
     ${ctx.cfg.coach && report.total ? `<div class="res-score">Nota das suas decisões: <b>${report.score}/100</b></div>` : ''}
     <div class="res-actions">
       ${ctx.cfg.coach ? '<button class="btn ghost" id="pk-report">🎓 Análise do Professor</button>' : ''}
-      <button class="btn gold" id="pk-next">Próxima mão ➔</button>
+      <button class="btn ghost" id="pk-replay">▶ Replay</button>
+      <button class="btn gold" id="pk-next">${sngOver ? 'Ver resultado do torneio ➔' : 'Próxima mão ➔'}</button>
     </div>`;
   res.classList.add('show');
   $('#pk-next').addEventListener('click', nextHand);
   $('#pk-report')?.addEventListener('click', openReport);
+  $('#pk-replay').addEventListener('click', () => ctx?.lastReplay && openReplay(ctx.lastReplay));
   if (ctx.cfg.coach && report.mistakes.length && s.profile.experience === 'beginner') setTimeout(() => ctx && openReport(), 900);
 }
 
@@ -361,6 +509,15 @@ function leaveTable(navigate = false) {
   clearTimeout(ctx.timer);
   const s = app.state;
   const hero = ctx.table.players[ctx.heroSeat];
+  if (ctx.sng) {
+    // Abandonar o torneio: as fichas de torneio não voltam para a banca (o buy-in já foi pago).
+    if (!ctx.sng.finished) { const st = s.stats.sng; st.played++; st.net -= ctx.sng.buyIn; }
+    s.tableStack = 0;
+    app.save();
+    ctx = null;
+    if (navigate) location.hash = '#/jogar';
+    return;
+  }
   s.chips += hero.chips;
   s.tableStack = 0;
   app.save();
@@ -376,7 +533,10 @@ export async function destroy() {
   if (!ctx) return true;
   const t = ctx.table;
   const hero = t.players[ctx.heroSeat];
-  if (!t.handOver && hero.inHand && !hero.folded) {
+  if (ctx.sng && !ctx.sng.finished) {
+    const ok = await confirmDialog('Abandonar o Sit & Go?', `O torneio ainda está em andamento. Se sair agora, você perde o buy-in de ${fmtChips(ctx.sng.buyIn)} fichas.`, 'Abandonar');
+    if (!ok) return false;
+  } else if (!t.handOver && hero.inHand && !hero.folded) {
     const ok = await confirmDialog('Sair no meio da mão?', 'Você vai desistir da mão atual e perder as fichas que já apostou nela.', 'Sair da mesa');
     if (!ok) return false;
   }
@@ -390,7 +550,7 @@ function renderTableScreen() {
   rootEl.innerHTML = `
     <div class="table-bar">
       <button class="btn ghost sm" id="pk-leave" aria-label="Sair da mesa">← <span class="lbl">Sair da mesa</span></button>
-      <div class="tb-info"><b>${variantName(c.variant)}</b><span>Blinds ${SB}/${BB}</span><span>${DIFFICULTY_LEVELS[c.difficulty]?.label || BOT_ARCHETYPES[c.difficulty]?.label}</span><span id="pk-handno"></span></div>
+      <div class="tb-info"><b>${ctx.sng ? 'Sit & Go' : variantName(c.variant)}</b><span id="pk-blinds">Blinds ${SB}/${BB}</span><span>${DIFFICULTY_LEVELS[c.difficulty]?.label || BOT_ARCHETYPES[c.difficulty]?.label}</span><span id="pk-handno"></span></div>
       <div class="tb-tools">
         <button class="btn ghost sm ${c.hud ? 'on' : ''}" id="pk-hud-toggle" title="Telemetria" aria-label="Telemetria">Σ <span class="lbl">Telemetria</span></button>
         <button class="btn ghost sm ${c.coach ? 'on' : ''}" id="pk-coach-toggle" title="Professor IA" aria-label="Professor IA">🎓 <span class="lbl">Professor</span></button>
@@ -423,6 +583,7 @@ function renderTableScreen() {
     <div class="hint-bar" id="pk-hint"></div>
       </div>
       <div class="poker-side">
+    ${ctx.sng ? '<div class="sng-panel" id="pk-sng"></div>' : ''}
     <aside class="hand-log" id="pk-log"><h4>Histórico da mão</h4><ol id="pk-log-list"></ol></aside>
     <div class="action-dock" id="pk-actions">
       <button class="act fold" data-act="fold">Fold <kbd>F</kbd></button>
@@ -469,7 +630,7 @@ function renderTableScreen() {
   $$('[data-step]').forEach(b => b.addEventListener('click', () => {
     const legal = ctx.table.legalActions(ctx.heroSeat);
     if (!legal) return;
-    $('#pk-slider').value = clampRaise(legal, Number($('#pk-slider').value) + Number(b.dataset.step) * BB);
+    $('#pk-slider').value = clampRaise(legal, Number($('#pk-slider').value) + Number(b.dataset.step) * ctx.table.bigBlind);
     updateRaiseLabel();
   }));
   document.addEventListener('keydown', keyHandler);
@@ -512,7 +673,9 @@ function setControls(legal) {
   const slider = $('#pk-slider');
   slider.min = legal.minRaiseTo; slider.max = legal.maxRaiseTo;
   const def = ctx.table.currentBet === 0 ? ctx.table.currentBet + 0.6 * legal.pot : legal.minRaiseTo;
-  slider.value = clampRaise(legal, ctx.table.street === 'preflop' && ctx.table.currentBet === BB ? BB * 3 : def);
+  const bb = ctx.table.bigBlind;
+  slider.step = bb >= 100 ? 50 : 10;
+  slider.value = clampRaise(legal, ctx.table.street === 'preflop' && ctx.table.currentBet === bb ? bb * 3 : def);
   if (legal.canRaise) updateRaiseLabel(); else $('[data-act="raise"]').innerHTML = 'Raise <kbd>R</kbd>';
 }
 
@@ -550,6 +713,8 @@ function updateUI(final = false) {
   const t = ctx.table;
   const n = t.players.length;
   $('#pk-handno').textContent = `Mão #${t.handNumber}`;
+  $('#pk-blinds').textContent = `Blinds ${fmtChips(t.smallBlind)}/${fmtChips(t.bigBlind)}`;
+  if (ctx.sng) drawSngPanel();
   $('#pk-pot').innerHTML = t.handOver
     ? `<span>POTE FINAL</span><b>${fmtChips((t.results || []).reduce((a, r) => a + r.amount, 0))}</b>`
     : `<span>POTE</span><b>${fmtChips(t.pot())}</b>`;
@@ -603,6 +768,28 @@ function updateUI(final = false) {
   $('#pk-log-list').innerHTML = (t.log || []).map(l => `<li><span>${STREET_PT[l.street] || ''}</span>${esc(l.text)}</li>`).join('');
   const ll = $('#pk-log-list'); ll.scrollTop = ll.scrollHeight;
   updateHud();
+}
+
+function drawSngPanel() {
+  const el = $('#pk-sng');
+  if (!el) return;
+  const t = ctx.table, g = ctx.sng;
+  const info = sngInfo();
+  const hero = t.players[ctx.heroSeat];
+  const heroStack = info.stacks[ctx.heroSeat];
+  const lv = levelIndex(t.handNumber);
+  const next = BLIND_LEVELS[Math.min(lv + 1, BLIND_LEVELS.length - 1)];
+  const toNext = handsToNextLevel(t.handNumber);
+  const bbs = heroStack / t.bigBlind;
+  const total = g.prizes.reduce((a, b) => a + b, 0);
+  const icm = info.icm[ctx.heroSeat] || 0;
+  const chipShare = heroStack / info.stacks.reduce((a, b) => a + b, 0);
+  el.innerHTML = `
+    <div class="sng-row"><span>Nível ${lv + 1}</span><b>${fmtChips(t.smallBlind)}/${fmtChips(t.bigBlind)}</b><small>${lv + 1 < BLIND_LEVELS.length ? `sobe para ${fmtChips(next[0])}/${fmtChips(next[1])} em ${toNext} mão${toNext > 1 ? 's' : ''}` : 'nível máximo'}</small></div>
+    <div class="sng-row"><span>Jogadores</span><b>${info.alive}/${g.entrants}</b><small>Prêmios: ${g.prizes.map((p, i) => `${i + 1}º ${fmtChips(p)}`).join(' · ')}</small></div>
+    <div class="sng-row"><span>Seu stack</span><b class="${bbs <= 12 ? 'neg' : ''}">${fmtChips(heroStack)} · ${bbs.toFixed(1).replace('.', ',')} BB</b><small>${bbs <= 12 ? 'Zona de push/fold: all-in ou fold no pré-flop.' : bbs <= 20 ? 'Stack médio: abra menor e evite pagar aumentos marginais.' : 'Stack confortável.'}</small></div>
+    <div class="sng-row"><span>Valor ICM</span><b class="gold-txt">${fmtChips(Math.round(icm))} <small>(${((icm / total) * 100).toFixed(1).replace('.', ',')}% do prêmio)</small></b><small>Você tem ${(chipShare * 100).toFixed(1).replace('.', ',')}% das fichas. ${Math.abs(icm / total - chipShare) < 0.005 ? 'Com stacks parecidos, fichas e prêmio andam juntos. A diferença aparece quando os stacks se separam.' : icm / total < chipShare ? 'Pelo ICM, suas fichas valem menos que a proporção delas: dobrar rende menos do que perder custa.' : 'Stack curto: em prêmio, suas fichas valem mais do que a proporção delas — cada sobrevivência conta.'}</small></div>
+    ${info.bubble ? '<div class="sng-bubble">🫧 BOLHA: o próximo eliminado sai sem prêmio. Stacks médios: evite confrontos marginais; o líder pode pressionar.</div>' : ''}`;
 }
 
 function updateHud() {

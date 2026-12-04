@@ -5,6 +5,7 @@ import { esc, fmtPct } from '../utils/format.js';
 import { TRAINERS, generateExercise, EQUITY_EXAMPLES } from '../training/trainers.js';
 import { parseCards, evaluateHand, evaluateOmaha } from '../core/pokerRules.js';
 import { monteCarloEquity, computeOuts } from '../core/equityEngine.js';
+import { renderRanges } from './ranges.js';
 
 let session = { total: 0, correct: 0 };
 
@@ -25,6 +26,9 @@ export function render(root, params = {}) {
       <a class="trainer-card ${params.kind === 'calc' ? 'active' : ''}" href="#/treinamento/calc">
         <span class="tc-ico">Σ</span><div><b>Calculadora de Equidade</b><small>Simule qualquer mão contra N oponentes.</small><small class="tc-stat">Ferramenta livre</small></div>
       </a>
+      <a class="trainer-card ${params.kind === 'ranges' ? 'active' : ''}" href="#/treinamento/ranges">
+        <span class="tc-ico">▦</span><div><b>Tabela de Ranges</b><small>Grade 13×13: abrir, push/fold e pagar all-in.</small><small class="tc-stat">Ferramenta livre</small></div>
+      </a>
     </div>
     <div id="trainer-stage"></div>`;
 
@@ -33,6 +37,7 @@ export function render(root, params = {}) {
   if (act && grid.scrollWidth > grid.clientWidth) grid.scrollLeft = act.offsetLeft - grid.offsetLeft - 8;
 
   if (params.kind === 'calc') renderCalculator($('#trainer-stage'));
+  else if (params.kind === 'ranges') renderRanges($('#trainer-stage'));
   else if (kind) { session = { total: 0, correct: 0 }; renderExercise($('#trainer-stage'), kind); }
   else $('#trainer-stage').innerHTML = '<div class="panel empty-state"><p>Escolha um simulador acima para começar.</p></div>';
 }
@@ -45,8 +50,8 @@ function renderExercise(stage, kind) {
   stage.innerHTML = `
     <div class="panel exercise">
       <div class="ex-head"><h3>${esc(t.title)}</h3><span class="muted">Sessão: <b>${session.correct}/${session.total}</b></span></div>
-      ${ex.cards ? `<div class="ex-cards">
-          <div><span class="zone-label">${kind === 'blackjack' ? 'SUA MÃO' : 'SUAS CARTAS'}</span><div class="cards-row">${ex.cards.map(c => cardHTML(c)).join('')}</div></div>
+      ${ex.cards || ex.board ? `<div class="ex-cards">
+          ${ex.cards ? `<div><span class="zone-label">${kind === 'blackjack' ? 'SUA MÃO' : 'SUAS CARTAS'}</span><div class="cards-row">${ex.cards.map(c => cardHTML(c)).join('')}</div></div>` : ''}
           ${ex.board ? `<div><span class="zone-label">MESA</span><div class="cards-row">${ex.board.map(c => cardHTML(c)).join('')}</div></div>` : ''}
           ${ex.dealerCard ? `<div><span class="zone-label">DEALER</span><div class="cards-row">${cardHTML(ex.dealerCard)}${cardHTML(null, { hidden: true })}</div></div>` : ''}
         </div>` : ''}
