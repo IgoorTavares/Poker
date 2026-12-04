@@ -41,6 +41,7 @@ function renderExercise(stage, kind) {
   const t = TRAINERS.find(x => x.id === kind);
   let ex;
   try { ex = generateExercise(kind); } catch (e) { stage.innerHTML = `<div class="panel">${esc(e.message)}</div>`; return; }
+  if (ex.steps) { renderSituation(stage, kind, t, ex, 0); return; }
   stage.innerHTML = `
     <div class="panel exercise">
       <div class="ex-head"><h3>${esc(t.title)}</h3><span class="muted">Sessão: <b>${session.correct}/${session.total}</b></span></div>
@@ -67,6 +68,38 @@ function renderExercise(stage, kind) {
     $('#ex-next button', stage).focus();
   }));
   $('#ex-next button', stage).addEventListener('click', () => renderExercise(stage, kind));
+}
+
+/** Situação passo a passo: a mesma mão, uma decisão por rua, com as cartas da mesa sendo reveladas. */
+function renderSituation(stage, kind, t, ex, i) {
+  const st = ex.steps[i];
+  const last = i === ex.steps.length - 1;
+  stage.innerHTML = `
+    <div class="panel exercise situation">
+      <div class="ex-head"><h3>${esc(t.title)}: ${esc(ex.title)}</h3><span class="muted">Passo <b>${i + 1}/${ex.steps.length}</b> · Sessão: <b>${session.correct}/${session.total}</b></span></div>
+      <div class="sit-progress">${ex.steps.map((_, k) => `<i class="${k < i ? 'done' : k === i ? 'now' : ''}"></i>`).join('')}</div>
+      <p class="muted small">${ex.intro}</p>
+      <div class="ex-cards">
+        <div><span class="zone-label">SUAS CARTAS</span><div class="cards-row">${ex.cards.map(c => cardHTML(c)).join('')}</div></div>
+        <div><span class="zone-label">MESA</span><div class="cards-row">${st.board.length ? st.board.map((c, k) => cardHTML(c, { extra: k >= (ex.steps[i - 1]?.board.length || 0) ? 'deal' : '', delay: k * 0.08 })).join('') : '<span class="muted small">Pré-flop: nenhuma carta na mesa</span>'}</div></div>
+      </div>
+      <p class="ex-prompt">${st.prompt}</p>
+      <div class="ex-options">${st.options.map((o, k) => `<button class="opt-btn" data-i="${k}">${esc(o.label)}</button>`).join('')}</div>
+      <div class="ex-feedback" id="ex-fb"></div>
+      <div class="ex-next hidden" id="ex-next"><button class="btn gold">${last ? 'Nova situação →' : 'Continuar a mão →'}</button></div>
+    </div>`;
+  $$('.opt-btn', stage).forEach(b => b.addEventListener('click', () => {
+    if (stage.querySelector('.opt-btn.chosen')) return;
+    const o = st.options[Number(b.dataset.i)];
+    b.classList.add('chosen');
+    $$('.opt-btn', stage).forEach((x, k) => { x.disabled = true; if (st.options[k].correct) x.classList.add('right'); });
+    if (!o.correct) b.classList.add('wrong');
+    record(kind, o.correct);
+    $('#ex-fb', stage).innerHTML = `<b class="${o.correct ? 'pos' : 'neg'}">${o.correct ? '✔ Boa decisão!' : '✘ Não é a melhor jogada.'}</b> ${st.explanation}`;
+    $('#ex-next', stage).classList.remove('hidden');
+    $('#ex-next button', stage).focus();
+  }));
+  $('#ex-next button', stage).addEventListener('click', () => (last ? renderExercise(stage, kind) : renderSituation(stage, kind, t, ex, i + 1)));
 }
 
 function record(kind, ok) {

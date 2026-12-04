@@ -5,6 +5,7 @@ import { cryptoRandomInt, cryptoShuffle } from '../core/rng.js';
 import { OPEN_THRESHOLD } from '../ai/aiCoach.js';
 import { positionGroup } from '../ai/botProfiles.js';
 import { fmtPct } from '../utils/format.js';
+import { generateAdvanced } from './advancedTrainers.js';
 
 /**
  * Geradores de exercícios. Cada chamada cria um exercício novo e aleatório (repetível à vontade).
@@ -14,6 +15,10 @@ import { fmtPct } from '../utils/format.js';
 const pick = arr => arr[cryptoRandomInt(arr.length)];
 
 export const TRAINERS = [
+  { id: 'situations', title: 'Simulações de Situações', icon: '▶', desc: 'Mãos completas, uma decisão por rua.', category: 'situations' },
+  { id: 'dealer', title: 'Sequência da Mesa (Dealer)', icon: 'D', desc: 'Blinds, distribuição e quem fala primeiro.', category: 'dealer' },
+  { id: 'callworth', title: 'Vale a Pena Pagar?', icon: '⚖', desc: 'Mão boa contra o range de cada perfil.', category: 'callworth' },
+  { id: 'bluff', title: 'Identificar Blefes', icon: '?', desc: 'Matemática, ranges e linhas suspeitas.', category: 'bluff' },
   { id: 'handid', title: 'Identificação de Mãos', icon: '♠', desc: 'Qual é a melhor mão de 5 cartas?', category: 'hands' },
   { id: 'potodds', title: 'Pot Odds & Outs', icon: '%', desc: 'Pagar ou desistir com um projeto?', category: 'potodds' },
   { id: 'preflop', title: 'Decisão Pré-Flop por Posição', icon: '◷', desc: 'Abrir ou desistir em cada posição.', category: 'preflop' },
@@ -30,7 +35,11 @@ export function generateExercise(kind) {
     case 'equity': return equityExercise();
     case 'blackjack': return blackjackExercise();
     case 'casinoedge': return casinoEdgeExercise();
-    default: throw new Error(`Exercício desconhecido: ${kind}`);
+    default: {
+      const ex = generateAdvanced(kind);
+      if (ex) return ex;
+      throw new Error(`Exercício desconhecido: ${kind}`);
+    }
   }
 }
 

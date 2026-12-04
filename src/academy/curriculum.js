@@ -1,3 +1,5 @@
+import { HOLDEM_PRO } from './holdemPro.js';
+
 /**
  * Conteúdo da Academia. Cada módulo tem: teoria em seções, exemplo ilustrado,
  * prática sugerida (link para mesa/simulador) e questionário (aprovação: 2 de 3 ou mais).
@@ -6,6 +8,7 @@
 
 export const TRACKS = [
   { id: 'poker', icon: '♠', title: 'Poker — Texas Hold\'em', desc: 'Do básico ao GTO, em 15 módulos.' },
+  { id: 'holdem-pro', icon: '♛', title: 'Hold\'em na Prática e Avançado', desc: 'Dealer, pot odds na prática, blefes, sizing, SPR e combinatória.' },
   { id: 'omaha', icon: '♣', title: 'Omaha', desc: 'Quatro cartas, exatamente duas na mão final.' },
   { id: 'blackjack', icon: '21', title: 'Blackjack', desc: 'Regras, estratégia básica e probabilidades.' },
   { id: 'roulette', icon: '◎', title: 'Roleta', desc: 'Tipos de roleta, apostas, EV e vantagem da casa.' },
@@ -18,6 +21,7 @@ export const TRACKS = [
 const q = (question, opts, ans, explain) => ({ q: question, opts, ans, explain });
 
 export const CURRICULUM = {
+  'holdem-pro': HOLDEM_PRO,
   poker: [
     {
       id: 'pk-1', level: 'Iniciante', title: 'Introdução ao Poker',

@@ -7,6 +7,7 @@ import { evaluateForVariant, cardId } from '../core/pokerRules.js';
 import { monteCarloEquity, computeOuts } from '../core/equityEngine.js';
 import { BOT_ARCHETYPES, DIFFICULTY_LEVELS, decideBotAction, profileForSeat } from '../ai/botProfiles.js';
 import { recommendDecision, gradeDecision, buildHandReport } from '../ai/aiCoach.js';
+import { openReloadModal } from '../ui/reload.js';
 
 const SB = 10, BB = 20, BUY_IN = 2000;
 const BOT_NAMES = ['Vortex', 'Elena', 'Marcus', 'Kira', 'Bruno', 'Sofia', 'Diego', 'Yuki', 'Ravi', 'Nadia', 'Theo', 'Lara', 'Igor', 'Maya', 'Otto', 'Iris', 'Hugo', 'Vera'];
@@ -67,7 +68,8 @@ export function render(root, params = {}) {
         </div>
         <p class="muted small">Blinds ${SB}/${BB} · Buy-in ${fmtChips(Math.min(BUY_IN, bankroll))} fichas da sua banca (${fmtChips(bankroll)}).</p>
         <button class="btn gold lg block" type="submit" ${bankroll < BB * 2 ? 'disabled' : ''}>Sentar à mesa</button>
-        ${bankroll < BB * 2 ? '<p class="small neg">Fichas insuficientes. Recarregue em Perfil → Recarregar fichas virtuais.</p>' : ''}
+        ${bankroll < BB * 2 ? '<p class="small neg">Fichas insuficientes.</p>' : ''}
+        <button class="btn ghost block" type="button" id="pk-reload">Recarregar fichas virtuais</button>
       </form>
       <div class="panel profiles-panel">
         <h3>Perfis de adversários</h3>
@@ -79,6 +81,7 @@ export function render(root, params = {}) {
       </div>
     </div>`;
 
+  $('#pk-reload', root).addEventListener('click', () => openReloadModal(() => render(root, params)));
   $('#pk-setup', root).addEventListener('submit', e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -347,10 +350,9 @@ function heroBusted() {
     nextHand();
   });
   body.querySelector('[data-reload]')?.addEventListener('click', () => {
-    s.chips += 5000;
-    app.save();
     closeModal();
-    heroBusted();
+    // Escolhe o valor; cancelar ou fechar volta para esta mesma janela.
+    openReloadModal(() => heroBusted(), () => setTimeout(heroBusted, 0));
   });
 }
 
@@ -521,6 +523,21 @@ function seatGeometry(index, n) {
   // As fichas de aposta e o botão do dealer também vêm para dentro, para não cobrir os assentos.
   const narrow = window.matchMedia('(max-width: 640px)').matches;
   // No celular a mesa é oval em pé (mesma geometria do simulador mobile).
+  // Até 6 jogadores as posições são fixas, para nenhum assento cair na linha das cartas da mesa.
+  const FIXED = {
+    2: [[50, 91], [50, 9]],
+    3: [[50, 91], [13, 30], [87, 30]],
+    4: [[50, 91], [13, 30], [50, 9], [87, 30]],
+    5: [[50, 91], [13, 66], [16, 24], [84, 24], [87, 66]],
+    6: [[50, 91], [13, 66], [13, 30], [50, 9], [87, 30], [87, 66]]
+  };
+  if (narrow && FIXED[n]) {
+    const [x, y] = FIXED[n][rel];
+    if (y > 80) return { x, y, bx: 50, by: 76, dx: 69, dy: 80 };
+    if (x === 50) return { x, y, bx: 50, by: y + 13, dx: 70, dy: y + 3 };
+    const dir = x < 50 ? 1 : -1, v = y < 50 ? -1 : 1;
+    return { x, y, bx: x + 10 * dir, by: y + 11, dx: x + 13 * dir, dy: y + 14 * v };
+  }
   return {
     x: 50 + (narrow ? 37 : 47) * Math.cos(a), y: 50 + (narrow ? 41 : 44) * Math.sin(a),
     bx: 50 + (narrow ? 21 : 30) * Math.cos(a), by: 50 + (narrow ? 25 : 27) * Math.sin(a),

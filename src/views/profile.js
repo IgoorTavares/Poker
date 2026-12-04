@@ -5,6 +5,7 @@ import { levelInfo, ACHIEVEMENTS, dailyChallenges, WEEKLY_GOAL_XP } from '../ser
 import { TRACKS } from '../academy/curriculum.js';
 import { exportState, importState, resetState } from '../services/storageService.js';
 import { applySettings } from '../app.js';
+import { openReloadModal } from '../ui/reload.js';
 
 const AVATARS = ['♠', '♥', '♦', '♣', '♛', '♜', '★', '✦', '◆', '⚜'];
 
@@ -104,10 +105,7 @@ export function render(root) {
       <p class="muted small">Se o jogo com dinheiro real estiver causando problemas para você ou alguém próximo, procure apoio profissional. No Brasil, o CVV atende 24h pelo telefone 188.</p>
     </div>`;
 
-  $('#pf-reload', root).addEventListener('click', () => {
-    if (s.chips >= 5000) { toast('Recarga disponível quando a banca estiver abaixo de 5.000.', 'info'); return; }
-    s.chips = 5000; app.save(); toast('Banca virtual recarregada para 5.000 fichas.', 'gold'); render(root);
-  });
+  $('#pf-reload', root).addEventListener('click', () => openReloadModal(() => render(root)));
 
   $('#pf-form', root).addEventListener('submit', async e => {
     e.preventDefault();

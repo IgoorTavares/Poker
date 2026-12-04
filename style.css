@@ -647,6 +647,17 @@ input[type="file"]::file-selector-button {
 .opt-btn:disabled { cursor: default; }
 .ex-feedback { margin-top: 14px; font-size: 0.9rem; color: var(--text-2); }
 .ex-next { margin-top: 14px; text-align: right; }
+/* Situações passo a passo */
+.sit-progress { display: flex; gap: 6px; margin: 10px 0 6px; }
+.sit-progress i { flex: 1; height: 4px; border-radius: 4px; background: var(--line-2); }
+.sit-progress i.done { background: var(--gold-2); }
+.sit-progress i.now { background: linear-gradient(90deg, var(--gold-2), var(--gold)); box-shadow: 0 0 8px rgba(212, 175, 55, 0.5); }
+.situation .ex-cards .cards-row { min-height: 60px; align-items: center; }
+/* Recarga de fichas */
+.reload-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.reload-presets .pill { justify-content: center; padding: 10px 6px; font-weight: 800; cursor: pointer; }
+.reload-presets .pill:disabled { opacity: 0.4; cursor: default; }
+.reload-presets .pill:hover:not(:disabled) { border-color: var(--line-gold); color: var(--gold); }
 .calc-form { display: grid !important; grid-template-columns: 1fr 1fr 1.4fr 0.8fr auto; align-items: end; gap: 12px; }
 .calc-examples { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
 .calc-result { margin-top: 10px; padding: 18px; border-radius: var(--r-sm); border: 1px solid var(--line-gold); background: rgba(212, 175, 55, 0.04); max-width: 560px; }

@@ -83,6 +83,50 @@ export function monteCarloEquity({ variant = 'holdem', hero, board = [], opponen
 }
 
 /**
+ * Equidade contra um RANGE (lista de combinações [c1, c2] do vilão), em Hold'em.
+ * No river é exata (percorre todas as combinações); antes, Monte Carlo.
+ * Combinações que colidem com a mão do herói ou com a mesa são ignoradas.
+ */
+export function rangeEquity({ hero, board = [], range, iterations = 1500 }) {
+  const known = new Set([...hero, ...board].map(cardId));
+  const combos = range.filter(([a, b]) => !known.has(a.id) && !known.has(b.id));
+  if (!combos.length) return { equity: 0, win: 0, tie: 0, combos: 0 };
+  let share = 0, wins = 0, ties = 0, n = 0;
+  const play = (villain, full) => {
+    const h = evaluateHand([...hero, ...full]).score;
+    const v = evaluateHand([...villain, ...full]).score;
+    n++;
+    if (h > v) { wins++; share += 1; } else if (h === v) { ties++; share += 0.5; }
+  };
+  if (board.length === 5) {
+    for (const c of combos) play(c, board);
+  } else {
+    const rnd = makeFastRng();
+    const need = 5 - board.length;
+    for (let it = 0; it < iterations; it++) {
+      const villain = combos[rnd(combos.length)];
+      const deck = remainingDeck([...hero, ...board, ...villain]);
+      for (let i = 0; i < need; i++) { const j = i + rnd(deck.length - i); const t = deck[i]; deck[i] = deck[j]; deck[j] = t; }
+      play(villain, [...board, ...deck.slice(0, need)]);
+    }
+  }
+  return {
+    equity: Number(((share / n) * 100).toFixed(1)),
+    win: Number(((wins / n) * 100).toFixed(1)),
+    tie: Number(((ties / n) * 100).toFixed(1)),
+    combos: combos.length
+  };
+}
+
+/** Todas as combinações de 2 cartas fora das cartas conhecidas. */
+export function allCombos(known = []) {
+  const deck = remainingDeck(known);
+  const out = [];
+  for (let i = 0; i < deck.length; i++) for (let j = i + 1; j < deck.length; j++) out.push([deck[i], deck[j]]);
+  return out;
+}
+
+/**
  * Outs: cartas da próxima rua que melhoram a SUA mão para uma categoria superior,
  * desconsiderando melhorias que vêm só da mesa (ex.: a mesa formar par serve para todos).
  * Válido no flop e no turn.

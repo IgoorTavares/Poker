@@ -44,6 +44,14 @@ export const BOT_ARCHETYPES = {
     desc: 'Estratégia equilibrada: mistura valor e blefe na proporção do tamanho da aposta e defende pela MDF.',
     openChen: 7, callChen: 8, threeBetChen: 10, aggression: 0.65, bluff: 0.0, station: 0,
     callMargin: -0.02, sizing: [0.33, 0.75], noise: 0.02, positional: true, balanced: true
+  },
+  // Nível máximo: lê a própria força com mais precisão (mais simulações, sem ruído),
+  // semi-blefa projetos, aposta valor fino e só blefa no mano a mano.
+  shark: {
+    label: 'Tubarão', short: 'TUB', color: '#a78bfa',
+    desc: 'Profissional explorador: semi-blefa projetos, aposta valor fino, pressiona quem desiste demais e quase não erra.',
+    openChen: 6, callChen: 7, threeBetChen: 10, aggression: 0.75, bluff: 0.24, station: 0,
+    callMargin: 0.0, sizing: [0.5, 0.9], noise: 0, positional: true, exploit: true, iterations: 420
   }
 };
 
@@ -51,7 +59,9 @@ export const DIFFICULTY_LEVELS = {
   beginner:     { label: 'Iniciante', profiles: ['recreational', 'conservative', 'recreational', 'conservative'] },
   intermediate: { label: 'Intermediário', profiles: ['strategic', 'aggressive', 'conservative', 'recreational'] },
   advanced:     { label: 'Avançado', profiles: ['gto', 'strategic', 'aggressive', 'gto'] },
-  mixed:        { label: 'Misto', profiles: ['recreational', 'conservative', 'aggressive', 'strategic', 'gto'] }
+  expert:       { label: 'Expert', profiles: ['shark', 'gto', 'strategic', 'shark'] },
+  master:       { label: 'Mestre (dificuldade máxima)', profiles: ['shark', 'shark', 'gto', 'shark'] },
+  mixed:        { label: 'Misto', profiles: ['recreational', 'conservative', 'aggressive', 'strategic', 'gto', 'shark'] }
 };
 
 export function profileForSeat(difficulty, index) {
@@ -123,7 +133,7 @@ export function decideBotAction(table, seat) {
     if (s >= arch.threeBetChen + priceAdj && legal.canRaise && r < 0.4 + arch.aggression * 0.6) {
       return { ...raiseTo(table.currentBet * 3), wasBluff: false, reasoning: `${label}: 3-bet por valor` };
     }
-    if (arch.balanced && legal.canRaise && s >= arch.callChen - 1 && s < arch.callChen + 1 && r < 0.12) {
+    if ((arch.balanced || arch.exploit) && legal.canRaise && s >= arch.callChen - 1 && s < arch.callChen + 1 && r < 0.12) {
       return { ...raiseTo(table.currentBet * 3), wasBluff: true, reasoning: '3-bet de blefe para equilibrar o range' };
     }
     if (s >= arch.callChen + priceAdj + (p.position === 'BB' ? -2 : 0)) {
@@ -134,14 +144,30 @@ export function decideBotAction(table, seat) {
   }
 
   // ---------------- PÓS-FLOP ----------------
-  const iterations = table.variant === 'omaha' ? 90 : 160;
+  const iterations = arch.iterations || (table.variant === 'omaha' ? 90 : 160);
   const eqRaw = monteCarloEquity({
     variant: table.variant, hero: p.cards, board: table.board,
     opponents: Math.max(1, Math.min(opponents, 4)), iterations
   }).equity / 100;
   const eq = Math.max(0, Math.min(1, eqRaw + (randomUnit() * 2 - 1) * arch.noise));
   const potOdds = toCall > 0 ? toCall / (pot + toCall) : 0;
-  const strongLine = opponents > 1 ? 0.55 : 0.68;
+  // O Tubarão aposta valor mais fino (linha de força menor).
+  const strongLine = arch.exploit ? (opponents > 1 ? 0.5 : 0.6) : (opponents > 1 ? 0.55 : 0.68);
+
+  if (toCall === 0 && arch.exploit) {
+    if (eq >= strongLine && legal.canRaise && r < arch.aggression + 0.15) {
+      return { ...raiseTo(pot * size()), wasBluff: false, reasoning: `valor fino (equidade ~${Math.round(eqRaw * 100)}%)` };
+    }
+    // semi-blefe: projeto com boa equidade, contra no máximo 2 adversários, antes do river
+    if (table.street !== 'river' && eq >= 0.32 && eq < strongLine && opponents <= 2 && legal.canRaise && r < 0.55) {
+      return { ...raiseTo(pot * 0.66), wasBluff: true, reasoning: 'semi-blefe: ganha se o vilão desistir ou se o projeto completar' };
+    }
+    // blefe puro só no mano a mano, onde a chance de todos desistirem é maior
+    if (opponents === 1 && eq < 0.3 && legal.canRaise && r < arch.bluff) {
+      return { ...raiseTo(pot * arch.sizing[1]), wasBluff: true, reasoning: 'blefe no mano a mano' };
+    }
+    return { type: 'check', wasBluff: false, reasoning: 'check (controle do pote)' };
+  }
 
   if (toCall === 0) {
     if (eq >= strongLine && legal.canRaise && r < arch.aggression + 0.15) {
@@ -192,7 +218,8 @@ export function describeLikelyRange(profileKey, preflopAction, variant = 'holdem
     conservative: { raise: 'apertado: TT+, AQ+, AK (~5% das mãos)', call: 'pares médios e Ás-figura (~10%)' },
     aggressive:   { raise: 'amplo e agressivo: pares, Ás-x suited, conectores suited, figuras (~35%)', call: 'mãos jogáveis que preferem ver o flop (~20%)' },
     strategic:    { raise: 'depende da posição: ~15% em UTG, ~40% no Button', call: 'pares e suited connectors para jogar pós-flop' },
-    gto:          { raise: 'range equilibrado por posição, com alguns 3-bets de blefe (ex.: A5s, KTs)', call: 'defesas amplas no Big Blind para não ser explorado' }
+    gto:          { raise: 'range equilibrado por posição, com alguns 3-bets de blefe (ex.: A5s, KTs)', call: 'defesas amplas no Big Blind para não ser explorado' },
+    shark:        { raise: 'amplo e por posição (~20% em UTG, ~45% no Button), com 3-bets de blefe', call: 'pares, suited connectors e Ás-x suited que jogam bem pós-flop' }
   };
   const r = ranges[profileKey] || ranges.strategic;
   return preflopAction === 'raise' ? r.raise : r.call;

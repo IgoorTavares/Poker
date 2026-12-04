@@ -292,5 +292,73 @@ test('frequências se aproximam das teóricas (B 45,9% / P 44,6% / T 9,5%)', () 
   assert.ok(Math.abs(n.tie / N - 0.0952) < 0.008, `tie ${(n.tie / N).toFixed(4)}`);
 });
 
+console.log('\nConteúdo de aprendizado');
+const { rangeEquity } = await import('../src/core/equityEngine.js');
+const { TRAINERS, generateExercise } = await import('../src/training/trainers.js');
+const { SITUATIONS } = await import('../src/training/advancedTrainers.js');
+const { TRACKS, CURRICULUM } = await import('../src/academy/curriculum.js');
+const { BOT_ARCHETYPES, DIFFICULTY_LEVELS, decideBotAction } = await import('../src/ai/botProfiles.js');
+
+test('equidade contra range no river é exata', () => {
+  // Herói com par de Ases; vilão só com as duas sequências possíveis → 0%. Só com pares menores → 100%.
+  const board = C('Kd 9c 4h 2s 3d');
+  assert.equal(rangeEquity({ hero: C('As Ac'), board, range: [C('5h 6h'), C('5c Ah')] }).equity, 0);
+  assert.equal(rangeEquity({ hero: C('As Ac'), board, range: [C('Qh Qd'), C('Jh Jd')] }).equity, 100);
+  assert.equal(rangeEquity({ hero: C('As Ac'), board, range: [C('Qh Qd'), C('5h 6h')] }).equity, 50);
+});
+test('todos os treinos geram exercícios válidos (uma única resposta certa)', () => {
+  for (const t of TRAINERS) {
+    for (let i = 0; i < 12; i++) {
+      const ex = generateExercise(t.id);
+      const steps = ex.steps || [ex];
+      for (const st of steps) {
+        assert.ok(st.prompt && st.explanation, `${t.id}: texto vazio`);
+        assert.equal(st.options.filter(o => o.correct).length, 1, `${t.id}: ${st.prompt.slice(0, 60)}`);
+        assert.equal(new Set(st.options.map(o => o.label)).size, st.options.length, `${t.id}: opções repetidas`);
+      }
+    }
+  }
+});
+test('situações: cartas válidas e a mesa só cresce', () => {
+  for (const s of SITUATIONS) {
+    assert.equal(C(s.cards).length, 2, s.title);
+    let prev = 0;
+    for (const st of s.steps) {
+      const b = C(st.board);
+      assert.ok([0, 3, 4, 5].includes(b.length), s.title);
+      assert.ok(b.length >= prev || b.length === 0, s.title);
+      const ids = [...C(s.cards), ...b].map(c => c.id);
+      assert.equal(new Set(ids).size, ids.length, `${s.title}: carta repetida`);
+      prev = b.length;
+    }
+  }
+});
+test('Academia: ids únicos e questionários coerentes', () => {
+  const ids = new Set();
+  for (const t of TRACKS) {
+    assert.ok(CURRICULUM[t.id]?.length, t.id);
+    for (const m of CURRICULUM[t.id]) {
+      assert.ok(!ids.has(m.id), `id repetido ${m.id}`); ids.add(m.id);
+      for (const qq of m.quiz) assert.ok(qq.ans >= 0 && qq.ans < qq.opts.length, `${m.id}: ${qq.q}`);
+    }
+  }
+  assert.ok(CURRICULUM['holdem-pro'].length >= 12);
+});
+test('níveis Expert e Mestre: bots fazem só jogadas legais', () => {
+  assert.ok(DIFFICULTY_LEVELS.expert && DIFFICULTY_LEVELS.master && BOT_ARCHETYPES.shark);
+  for (let h = 0; h < 30; h++) {
+    const t = new PokerTable({ smallBlind: 10, bigBlind: 20, players: Array.from({ length: 4 }, (_, i) => ({ name: `S${i}`, chips: 2000, profileKey: 'shark' })) }).startHand();
+    let guard = 0;
+    while (!t.handOver && guard++ < 200) {
+      const seat = t.toAct;
+      const a = decideBotAction(t, seat);
+      const legal = t.legalActions(seat);
+      if (a.type === 'raise') assert.ok(a.amount >= legal.minRaiseTo && a.amount <= legal.maxRaiseTo, `raise ${a.amount}`);
+      t.act(seat, a);
+    }
+    assert.ok(t.handOver, 'a mão terminou');
+  }
+});
+
 console.log(`\n${passed} passaram, ${failed} falharam\n`);
 process.exit(failed ? 1 : 0);
