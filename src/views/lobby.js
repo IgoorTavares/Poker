@@ -9,7 +9,8 @@ const GAMES = [
   { id: 'omaha', name: 'Omaha', sub: 'Pot-Limit · 4 cartas', tag: 'Poker', art: 'omaha', href: '#/jogar/omaha' },
   { id: 'blackjack', name: 'Blackjack', sub: 'Estratégia básica ao vivo', tag: '21', art: 'blackjack', href: '#/jogar/blackjack' },
   { id: 'roulette', name: 'Roleta', sub: 'Europeia e Americana', tag: 'EV', art: 'roulette', href: '#/jogar/roleta' },
-  { id: 'baccarat', name: 'Baccarat', sub: 'Punto Banco · 8 baralhos', tag: 'Banca', art: 'baccarat', href: '#/jogar/baccarat' }
+  { id: 'baccarat', name: 'Baccarat', sub: 'Punto Banco · 8 baralhos', tag: 'Banca', art: 'baccarat', href: '#/jogar/baccarat' },
+  { id: 'videopoker', name: 'Video Poker', sub: 'Jacks or Better 9/6 · 99,54%', tag: 'Novo', art: 'videopoker', href: '#/jogar/videopoker' }
 ];
 
 function gameArt(kind) {
@@ -19,6 +20,7 @@ function gameArt(kind) {
     case 'blackjack': return `<div class="art-cards"><span class="mini-card">A<i>♠</i></span><span class="mini-card red">J<i>♥</i></span><b class="art-badge">21</b></div>`;
     case 'roulette': return `<div class="art-wheel"><span></span></div>`;
     case 'baccarat': return `<div class="art-cards"><span class="mini-card red">9<i>♦</i></span><span class="mini-card">K<i>♠</i></span><b class="art-badge">9</b></div>`;
+    case 'videopoker': return `<div class="art-cards four"><span class="mini-card">10<i>♠</i></span><span class="mini-card">J<i>♠</i></span><span class="mini-card">Q<i>♠</i></span><span class="mini-card">K<i>♠</i></span><b class="art-badge">A♠</b></div>`;
     default: return '';
   }
 }

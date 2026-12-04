@@ -12,7 +12,8 @@ const blankGameStats = () => ({
   omaha: { hands: 0, won: 0, net: 0, showdowns: 0 },
   blackjack: { rounds: 0, won: 0, lost: 0, push: 0, decisions: 0, correct: 0, net: 0 },
   roulette: { spins: 0, wagered: 0, returned: 0 },
-  baccarat: { rounds: 0, wagered: 0, returned: 0 }
+  baccarat: { rounds: 0, wagered: 0, returned: 0 },
+  videopoker: { hands: 0, wagered: 0, returned: 0, decisions: 0, correct: 0 }
 });
 
 export function defaultState() {

@@ -313,7 +313,7 @@ input[type=range] { accent-color: var(--gold); width: 100%; }
 @keyframes float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -10px; } }
 
 /* ----------------------------- Lobby: mesas ----------------------------- */
-.games-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+.games-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }
 .game-tile {
   position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 230px; padding: 18px;
   border-radius: var(--r); background: var(--grad-panel); border: 1px solid var(--line); overflow: hidden;
@@ -583,6 +583,47 @@ input[type="file"]::file-selector-button {
 .mini-table th, .mini-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; }
 .mini-table th { color: var(--muted); font-weight: 600; }
 
+/* Video Poker */
+.vp-table { gap: 16px; }
+.vp-pay-wrap { width: 100%; max-width: 640px; overflow-x: auto; }
+.vp-pay { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.78rem; border: 1px solid var(--line-gold); border-radius: var(--r-sm); overflow: hidden; background: rgba(0, 0, 0, 0.35); }
+.vp-pay th, .vp-pay td { padding: 4px 10px; white-space: nowrap; }
+.vp-pay th { text-align: left; color: var(--gold-2); font-weight: 700; letter-spacing: 0.04em; }
+.vp-pay td { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.vp-pay td.on { background: rgba(212, 175, 55, 0.14); color: var(--gold-2); font-weight: 800; }
+.vp-pay tr.win th, .vp-pay tr.win td { background: var(--grad-gold); color: #15120a; animation: vpFlash 0.6s ease 3; }
+@keyframes vpFlash { 50% { filter: brightness(1.35); } }
+.vp-hand { display: flex; gap: 12px; justify-content: center; padding: 8px 0 4px; }
+.vp-slot { display: flex; flex-direction: column; align-items: center; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; --card-w: 92px; --card-h: 130px; }
+.vp-slot .card { transition: transform .15s ease, box-shadow .2s; }
+.vp-slot:hover .card:not(.back) { transform: translateY(-3px); }
+.vp-slot.held .card { transform: translateY(-8px); box-shadow: 0 0 0 3px var(--gold), 0 10px 24px rgba(212, 175, 55, 0.35); }
+.vp-held { min-height: 20px; font-size: 0.66rem; font-weight: 900; letter-spacing: 0.18em; color: #15120a; padding: 2px 8px; border-radius: 4px; }
+.vp-held:not(:empty) { background: var(--grad-gold); }
+.vp-bet-row { display: flex; gap: 18px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.vp-coins { display: flex; gap: 6px; align-items: center; }
+.vp-coins > span, .vp-total span { font-size: 0.64rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.vp-coins .pill { min-width: 34px; justify-content: center; padding: 6px 10px; font-size: 0.82rem; }
+.vp-coins .pill.active { color: #15120a; background: var(--grad-gold); border-color: transparent; }
+.vp-coins .pill:disabled, .vp-table .chip-btn:disabled { opacity: 0.45; cursor: default; }
+.vp-total b { font-size: 1.2rem; color: var(--gold-2); }
+.vp-verdict { padding: 10px 12px; border-radius: var(--r-sm); font-weight: 700; font-size: 0.86rem; }
+.vp-verdict.ok { background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.4); color: var(--pos); }
+.vp-verdict.bad { background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.35); color: #fca5a5; }
+.vp-verdict.hint { background: rgba(212, 175, 55, 0.07); border: 1px solid var(--line-gold); color: var(--gold-2); }
+.vp-cmp { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.vp-cmp > div { display: flex; flex-direction: column; gap: 6px; }
+.vp-cmp span { font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.vp-cmp small { color: var(--muted); }
+.vp-mini { display: flex; gap: 4px; }
+.vp-mini > span { opacity: 0.32; transition: opacity .2s; }
+.vp-mini > span.on { opacity: 1; }
+.vp-mini > span.on .card { box-shadow: 0 0 0 2px var(--gold); }
+.mini-table tr.mine td { color: var(--gold-2); font-weight: 700; }
+.small-kpis .wide { grid-column: 1 / -1; }
+.vp-sheet summary { cursor: pointer; color: var(--gold-2); font-weight: 700; font-size: 0.86rem; }
+.vp-sheet ol { padding-left: 20px; margin: 10px 0 6px; display: flex; flex-direction: column; gap: 3px; font-size: 0.8rem; }
+
 /* ----------------------------- Academia ----------------------------- */
 .academy-layout { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
 .acad-side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 86px; max-height: calc(100vh - 110px); overflow-y: auto; padding-right: 4px; }
@@ -850,6 +891,7 @@ input[type="file"]::file-selector-button {
   .games-grid { grid-template-columns: repeat(2, 1fr); }
   .game-tile { min-height: 190px; padding: 14px; }
   .game-tile.featured { grid-column: 1 / -1; }
+  .games-grid .game-tile:last-child:nth-child(even) { grid-column: 1 / -1; } /* destaque + 5 mesas: a última ocupa a linha toda */
   .poker-table { aspect-ratio: 0.82; max-height: none; }
   /* Mesa de poker no celular: barra compacta e ações fixas acima da navegação, sem precisar rolar. */
   .view:has(.poker-table) { padding-top: 12px; }
@@ -943,6 +985,19 @@ input[type="file"]::file-selector-button {
   .bj-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 8px; }
   .bj-actions .act { min-width: 0; padding: 12px 6px; }
   .bj-actions #bj-deal { grid-column: 1 / -1; }
+  .bj-actions #vp-main { grid-column: 1 / -1; order: -1; }
+  .vp-table .bj-controls > .bj-actions { order: -1; } /* Distribuir/Trocar logo abaixo das cartas */
+  .vp-table .kb-only { display: none; }
+  .vp-pay th, .vp-pay td { padding: 2px 8px; }
+  .vp-hand { gap: 6px; padding-top: 10px; }
+  .vp-slot { --card-w: min(60px, 17vw); --card-h: min(86px, 24vw); gap: 6px; }
+  .vp-slot.held .card { transform: translateY(-6px); }
+  .vp-held { font-size: 0.52rem; letter-spacing: 0.08em; padding: 2px 4px; min-height: 16px; }
+  .vp-pay { font-size: 0.66rem; }
+  .vp-pay th, .vp-pay td { padding: 3px 6px; }
+  .vp-pay td:not(.on) { display: none; } /* no celular só a coluna da aposta atual */
+  .vp-bet-row { gap: 10px; }
+  .vp-coins .pill { min-width: 30px; padding: 6px 8px; }
   .bet-picker { gap: 6px; }
   .seg { grid-template-columns: 1fr; }
   .hbars li { grid-template-columns: 1fr 1fr 40px; }

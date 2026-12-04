@@ -499,11 +499,28 @@ export const CURRICULUM = {
         ['Royal Flush', 'Sai cerca de 1 vez a cada 40.000 mãos, por isso a aposta máxima de moedas (que melhora o prêmio do Royal) importa no retorno teórico.']
       ],
       example: 'Com 4 cartas para um Royal e um par de Valetes, a estratégia ótima é buscar o Royal.',
-      practice: null,
+      practice: { label: 'Jogar Video Poker', action: 'play:videopoker' },
       quiz: [
         q('Jacks or Better paga a partir de…', ['Qualquer par', 'Par de Valetes ou melhor', 'Dois pares'], 1, ''),
         q('Retorno da tabela 9/6 com estratégia perfeita?', ['99,54%', '90%', '105%'], 0, ''),
         q('Quantas trocas por mão?', ['Uma', 'Duas', 'Ilimitadas'], 0, '')
+      ]
+    },
+    {
+      id: 'vp-3', level: 'Intermediário', title: 'Estratégia Perfeita no Jacks or Better',
+      sections: [
+        ['Valor esperado de cada escolha', 'Há 32 formas de segurar 5 cartas. Para cada uma dá para calcular, testando todas as cartas que podem vir, quanto ela devolve em média. A jogada certa é a de maior valor esperado — é exatamente o que o Professor IA calcula na mesa.'],
+        ['A ordem que resolve quase tudo', 'Mão pronta forte (Royal, Straight Flush, Quadra) → 4 para Royal → Trinca, Full House, Flush, Sequência → 4 para Straight Flush → Dois pares → Par alto → 3 para Royal → 4 para Flush → Par baixo → 4 para sequência aberta → 2 cartas altas do mesmo naipe → 3 para Straight Flush → 2 cartas altas → 1 carta alta → trocar tudo.'],
+        ['Erros comuns', 'Segurar um “kicker” junto com o par (diminui as chances de trinca); quebrar um par baixo para buscar sequência aberta; segurar 3 cartas altas em vez de 2 (a terceira atrapalha); trocar uma sequência pronta para buscar um Royal com 4 cartas — só vale com 4 para Royal.'],
+        ['Por que 5 moedas', 'O Royal paga 250 por moeda com 1 a 4 moedas, mas 800 por moeda com 5. Sem a aposta máxima, o retorno cai de 99,54% para cerca de 98,4%.']
+      ],
+      example: 'Mão K♥ Q♥ J♠ 7♣ 3♦: segure K♥ Q♥ (2 altas do mesmo naipe, com chance de Royal e Flush) e não K♥ Q♥ J♠.',
+      practice: { label: 'Treinar na mesa com o Professor IA', action: 'play:videopoker' },
+      quiz: [
+        q('8♥ 8♣ 2♥ 5♥ K♥ — par de 8 ou 4 para Flush?', ['O par de 8', 'As 4 cartas de copas', 'As 5 cartas'], 1, '4 para Flush devolve em média mais (≈ 1,2 por moeda) do que o par baixo (≈ 0,8).'),
+        q('Par de Valetes contra 4 para Royal Flush:', ['Segurar o par', 'Buscar o Royal', 'Tanto faz'], 1, '4 para Royal tem VE muito maior que o par alto.'),
+        q('K♦ Q♦ J♣ 6♠ 2♥ — melhor jogada:', ['K Q J', 'K♦ Q♦', 'Trocar tudo'], 1, 'Duas altas do mesmo naipe superam três altas de naipes mistos.'),
+        q('Por que apostar sempre 5 moedas?', ['O Royal paga proporcionalmente mais', 'Aumenta a chance de Royal', 'Não faz diferença'], 0, 'A chance é a mesma; o prêmio do Royal sobe de 250 para 800 por moeda.')
       ]
     },
     {

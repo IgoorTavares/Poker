@@ -9,6 +9,7 @@ import * as poker from './views/poker.js';
 import * as blackjack from './views/blackjack.js';
 import * as roulette from './views/roulette.js';
 import * as baccarat from './views/baccarat.js';
+import * as videopoker from './views/videopoker.js';
 import * as academy from './views/academy.js';
 import * as training from './views/training.js';
 import * as stats from './views/stats.js';
@@ -21,6 +22,7 @@ const ROUTES = [
   { re: /^\/jogar\/blackjack$/, view: blackjack, nav: 'jogar' },
   { re: /^\/jogar\/roleta$/, view: roulette, nav: 'jogar' },
   { re: /^\/jogar\/baccarat$/, view: baccarat, nav: 'jogar' },
+  { re: /^\/jogar\/videopoker$/, view: videopoker, nav: 'jogar' },
   { re: /^\/(jogar)?$/, view: lobby, nav: 'jogar' },
   { re: /^\/academia(?:\/([\w-]+))?(?:\/([\w-]+))?$/, view: academy, nav: 'academia', params: m => ({ track: m[1], module: m[2] }), learning: true },
   { re: /^\/treinamento(?:\/([\w-]+))?$/, view: training, nav: 'treinamento', params: m => ({ kind: m[1] }), learning: true },
@@ -83,7 +85,7 @@ async function doRoute() {
 export function runAction(action) {
   const [kind, a, b, c] = action.split(':');
   if (kind === 'play') {
-    const map = { holdem: 'holdem', omaha: 'omaha', blackjack: 'blackjack', roulette: 'roleta', baccarat: 'baccarat' };
+    const map = { holdem: 'holdem', omaha: 'omaha', blackjack: 'blackjack', roulette: 'roleta', baccarat: 'baccarat', videopoker: 'videopoker' };
     const q = new URLSearchParams();
     if (b) q.set('d', b);
     if (c) q.set('s', c);

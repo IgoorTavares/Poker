@@ -360,5 +360,42 @@ test('níveis Expert e Mestre: bots fazem só jogadas legais', () => {
   }
 });
 
+console.log('\nVideo Poker');
+const { evaluateVP, analyzeHolds, payFor, PAYTABLE, toInt, fromInt } = await import('../src/core/videoPoker.js');
+test('classificação da tabela Jacks or Better', () => {
+  const cases = {
+    'Ah Kh Qh Jh 10h': 'royal', '9s 10s Js Qs Ks': 'sf', 'As 2s 3s 4s 5s': 'sf', '7c 7d 7h 7s 2c': 'quads',
+    '3c 3d 3h 9s 9c': 'full', '2h 7h 9h Jh Kh': 'flush', 'Ac 2d 3h 4s 5c': 'straight', '10c Jd Qh Ks Ac': 'straight',
+    '5c 5d 5h Ks 2c': 'trips', '4c 4d 9h 9s Kc': 'twopair', 'Jc Jd 3h 6s 9c': 'jacks', 'Ac Ad 3h 6s 9c': 'jacks',
+    '10c 10d 3h 6s Ac': 'none', 'Kc Qd 3h 6s 9c': 'none', 'Qc Kd Ah 2s 3c': 'none'
+  };
+  for (const [hand, key] of Object.entries(cases)) assert.equal(evaluateVP(parseCards(hand)).key, key, hand);
+  for (let n = 0; n < 52; n++) assert.equal(toInt(fromInt(n)), n);
+});
+test('pagamentos: Royal paga 800/moeda só com 5 moedas', () => {
+  assert.equal(payFor(0, 5), 4000);
+  assert.equal(payFor(0, 4), 1000);
+  assert.equal(payFor(3, 1), 9);
+  assert.equal(payFor(4, 3), 18);
+  assert.equal(payFor(PAYTABLE.length, 5), 0);
+});
+test('estratégia ótima: casos clássicos', () => {
+  const best = h => { const c = parseCards(h); const r = analyzeHolds(c, 5)[0]; return c.filter((_, i) => r.hold[i]).map(x => x.id).join(' '); };
+  assert.equal(best('Jh Jc 10h Qh Kh'), 'J♥ 10♥ Q♥ K♥');       // 4 para Royal > par alto
+  assert.equal(best('8h 8c 2h 5h Kh'), '8♥ 2♥ 5♥ K♥');         // 4 para Flush > par baixo
+  assert.equal(best('3c 3d 8h 9s Jd'), '3♣ 3♦');               // par baixo, sem kicker
+  assert.equal(best('Kd Qd Jc 6s 2h'), 'K♦ Q♦');               // 2 altas do mesmo naipe > 3 altas
+  assert.equal(best('2c 7d 9h 4s 3s'), '');                     // nada: troca tudo
+  const r = analyzeHolds(parseCards('Ah Kh Qh Jh 10h'), 5)[0];
+  assert.equal(r.ev, 4000);
+});
+test('VE de trocar tudo bate com a enumeração esperada', () => {
+  const c = parseCards('2c 7d 9h 4s 3s');
+  const all = analyzeHolds(c, 1);
+  assert.equal(all.length, 32);
+  const none = all.find(o => o.mask === 0);
+  assert.ok(none.ev > 0.3 && none.ev < 0.4, `troca tudo VE ${none.ev}`); // ≈ 0,36 por moeda
+});
+
 console.log(`\n${passed} passaram, ${failed} falharam\n`);
 process.exit(failed ? 1 : 0);

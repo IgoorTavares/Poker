@@ -17,6 +17,7 @@ function mistakeLabel(key, s) {
     const t = TRAINERS.find(x => x.id === key.slice(6));
     return { label: `Treino: ${t ? t.title : key}`, href: `#/treinamento/${key.slice(6)}`, action: 'Praticar' };
   }
+  if (key === 'vp:hold') return { label: 'Video Poker: cartas seguradas fora da estratégia', href: '#/academia/videopoker/vp-3', action: 'Revisar estratégia' };
   return { label: key, href: '#/academia', action: 'Estudar' };
 }
 
@@ -24,7 +25,7 @@ export function render(root) {
   const s = app.state;
   const st = s.stats;
   const pokerHands = st.holdem.hands + st.omaha.hands;
-  const games = pokerHands + st.blackjack.rounds + st.roulette.spins + st.baccarat.rounds;
+  const games = pokerHands + st.blackjack.rounds + st.roulette.spins + st.baccarat.rounds + st.videopoker.hands;
   const trainAcc = s.training.total ? Math.round((s.training.correct / s.training.total) * 100) : null;
   const quizAcc = s.quiz.total ? Math.round((s.quiz.correct / s.quiz.total) * 100) : null;
   const decAcc = s.coach.decisions ? Math.round(((s.coach.great + s.coach.ok * 0.6) / s.coach.decisions) * 100) : null;
@@ -85,6 +86,7 @@ export function render(root) {
           <tr><td>Blackjack</td><td>${st.blackjack.rounds}</td><td>${st.blackjack.rounds ? `${Math.round((st.blackjack.won / st.blackjack.rounds) * 100)}%` : '—'}</td><td class="${st.blackjack.net >= 0 ? 'pos' : 'neg'}">${fmtChips(st.blackjack.net)}</td><td>Estratégia básica: ${st.blackjack.decisions ? `${Math.round((st.blackjack.correct / st.blackjack.decisions) * 100)}%` : '—'}</td></tr>
           <tr><td>Roleta</td><td>${st.roulette.spins}</td><td>—</td><td class="${st.roulette.returned - st.roulette.wagered >= 0 ? 'pos' : 'neg'}">${fmtChips(st.roulette.returned - st.roulette.wagered)}</td><td>Retorno obtido ${rtp(st.roulette)} (teórico 97,3% europeia)</td></tr>
           <tr><td>Baccarat</td><td>${st.baccarat.rounds}</td><td>—</td><td class="${st.baccarat.returned - st.baccarat.wagered >= 0 ? 'pos' : 'neg'}">${fmtChips(st.baccarat.returned - st.baccarat.wagered)}</td><td>Retorno obtido ${rtp(st.baccarat)} (teórico 98,9% Banker)</td></tr>
+          <tr><td>Video Poker</td><td>${st.videopoker.hands}</td><td>—</td><td class="${st.videopoker.returned - st.videopoker.wagered >= 0 ? 'pos' : 'neg'}">${fmtChips(st.videopoker.returned - st.videopoker.wagered)}</td><td>Jogada perfeita: ${st.videopoker.decisions ? `${Math.round((st.videopoker.correct / st.videopoker.decisions) * 100)}%` : '—'} · retorno ${rtp(st.videopoker)} (teórico 99,54%)</td></tr>
         </tbody></table></div>
       <p class="muted small">Saldo de fichas mede sorte e habilidade juntas; para avaliar sua evolução, priorize a qualidade das decisões e o acerto nos exercícios.</p>
     </div>
